@@ -1,0 +1,13 @@
+pluginManagement {
+    repositories {
+        google { content { includeGroupByRegex 'androidx.*'; includeGroupByRegex 'com[.]android.*' } }
+        mavenCentral()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google { content { includeGroupByRegex 'com[.]android.*'; includeGroupByRegex 'androidx.*'; includeGroupByRegex 'com.google.testing.*'; includeGroupByRegex 'com.google.android.*' } }
+        mavenCentral()
+    }
+}
+rootProject.name = 'TabCapture'

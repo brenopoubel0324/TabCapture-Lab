@@ -1,0 +1,289 @@
+package lab.tab
+
+import android.Manifest
+import android.content.*
+import android.media.*
+import android.media.projection.MediaProjectionManager
+import android.os.Bundle
+import android.widget.*
+import androidx.activity.*
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
+import org.json.JSONObject
+import rikka.shizuku.Shizuku
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+val mint=Color(0xff64e9c0)
+val muted=Color(0xffb0c2cc)
+val navy=Color(0xff0a141d)
+val slate=Color(0xff132430)
+val peach=Color(0xffffba87)
+class Main:ComponentActivity(){
+    private var test=9
+    private var titleText=""
+    private var bt=true
+    private var doc:File?=null
+    private var report:String?=null
+    private val auth=Shizuku.OnRequestPermissionResultListener{_,r->
+        if(r==0) permissions() else Lab.status.value="Shizuku recusado. Autorize no gerenciador."
+    }
+    private val grant=registerForActivityResult(RequestMultiplePermissions()){
+        if(it.values.all{v->v}) ready() else Lab.status.value="Autorize microfone e notificações para continuar."
+    }
+    private val projection=registerForActivityResult(StartActivityForResult()){
+        if(it.resultCode==RESULT_OK && it.data!=null)start(it.data)
+        else Lab.status.value="Projeção cancelada"
+    }
+    private val export=registerForActivityResult(StartActivityForResult()){
+        val uri=it.data?.data?:return@registerForActivityResult
+        val file=doc
+        val json=report
+        if(file==null && json==null)return@registerForActivityResult
+        Lab.io.execute{
+            val msg=runCatching{
+                contentResolver.openOutputStream(uri)!!.use{out->
+                    if(file!=null) file.inputStream().use{input->input.copyTo(out)} else out.write(json!!.toByteArray())
+                }
+                "Arquivo salvo"
+            }.getOrDefault("Falha ao exportar")
+            runOnUiThread{toast(msg)}
+        }
+    }
+    private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
+    private fun write(file:File?,r:Run){
+        doc=file
+        report=if(file==null)r.report() else null
+        export.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(when(file?.extension){"mp4"->"video/mp4";"wav"->"audio/wav";else->"application/json"})
+            .putExtra(Intent.EXTRA_TITLE,"TabCapture-${r.id}-"+(file?.name?:"diagnostico.json")))
+    }
+    private fun request(t:Int,title:String,bluetooth:Boolean){
+        test=t;titleText=title;bt=bluetooth
+        when{
+            t==1 || t==8 -> permissions()
+            !Lab.available()->Lab.status.value="Inicie o Shizuku via depuração sem fio e tente novamente."
+            !Lab.granted()->runCatching{Shizuku.requestPermission(10)}.onFailure{Lab.status.value="Shizuku indisponível"}
+            else->permissions()
+        }
+    }
+    private fun permissions(){
+        if(test<=3){ready();return}
+        if(filesDir.usableSpace < (if(test==9) 200L else 60L)*1024*1024){
+            Lab.status.value="Libere espaço para a gravação antes do teste."
+            return
+        }
+        val needed=mutableListOf(Manifest.permission.POST_NOTIFICATIONS)
+        if(0 in Lab.channels(test))needed.add(Manifest.permission.RECORD_AUDIO)
+        if(needed.all{checkSelfPermission(it)==android.content.pm.PackageManager.PERMISSION_GRANTED})ready() else grant.launch(needed.toTypedArray())
+    }
+    private fun ready(){
+        if(test<=3){
+            val t=test;val name=titleText
+            Lab.busy.value=true
+            Lab.io.execute{
+                val bridge=Bridge(this){}
+                val info=Lab.meta()
+                val result=try{
+                    if(!Lab.available())"Bloqueado • Shizuku inativo"
+                    else if(t==1)"Conectado"
+                    else if(Shizuku.getUid()!=2000)"Incompatível • use Shizuku via ADB"
+                    else {
+                        val o=JSONObject(bridge.open().probe())
+                        info.put("shell",o).put("Shizuku",Shizuku.getVersion())
+                        if(t==3)if(o.getString("api")=="OK")"APIs localizadas" else "Incompatível"
+                        else if(o.keys().asSequence().any{o.get(it)==false})"Bloqueado • permissão ausente" else "Permissões presentes"
+                    }
+                }catch(e:Exception){"Erro interno • "+e.javaClass.simpleName}
+                finally{if(t!=1)bridge.close()}
+                Lab.dao(this).put(Run(System.currentTimeMillis(),name,result,info.toString()))
+                Lab.status.value=result;Lab.busy.value=false
+            }
+        }else if(test>=8)projection.launch(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
+        else start(null)
+    }
+    private fun start(token:Intent?){
+        if(!Lab.busy.compareAndSet(false,true))return
+        runCatching{startForegroundService(Intent(this,Session::class.java).putExtra("test",test)
+            .putExtra("projection",token).putExtra("title",titleText).putExtra("bt",bt))}
+            .onFailure{Lab.busy.value=false;Lab.status.value="Falha ao iniciar serviço"}
+    }
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        test=savedInstanceState?.getInt("test")?:9
+        titleText=savedInstanceState?.getString("title")?:""
+        bt=savedInstanceState?.getBoolean("bt")?:true
+        Shizuku.addRequestPermissionResultListener(auth)
+        enableEdgeToEdge()
+        setContent{
+            MaterialTheme(colorScheme=darkColorScheme(primary=mint,onPrimary=navy,background=navy,surface=slate,
+                onSurface=Color.White,onBackground=Color.White,secondaryContainer=Color(0xff224d4d),onSecondaryContainer=mint)){
+                Surface(color=navy,modifier=Modifier.fillMaxSize()){Home()}
+            }
+        }
+    }
+    override fun onSaveInstanceState(outState:Bundle){super.onSaveInstanceState(outState);outState.putInt("test",test);outState.putString("title",titleText);outState.putBoolean("bt",bt)}
+    override fun onDestroy(){Shizuku.removeRequestPermissionResultListener(auth);super.onDestroy()}
+
+    @Composable private fun Home(){
+        val busy by Lab.busy.collectAsState()
+        val status by Lab.status.collectAsState()
+        val meters by Lab.meters.collectAsState()
+        val all by remember{Lab.dao(this).all()}.collectAsState(initial=emptyList())
+        var pick by rememberSaveable{mutableLongStateOf(0)}
+        var page by rememberSaveable{mutableIntStateOf(0)}
+        var teams by rememberSaveable{mutableStateOf(true)}
+        var bluetooth by rememberSaveable{mutableStateOf(true)}
+        var confirm by remember{mutableIntStateOf(0)}
+        var sh by remember{mutableStateOf("Verificando")}
+        var route by remember{mutableStateOf("")}
+        val selected=all.find{it.id==pick}
+        LaunchedEffect(Unit){
+            while(true){
+                sh=when{Lab.granted()->"Autorizado";Lab.available()->"Aguardando autorização";else->if(runCatching{packageManager.getPackageInfo("moe.shizuku.privileged.api",0)}.isSuccess)"Inativo" else "Não detectado"}
+                val output=getSystemService(AudioManager::class.java).communicationDevice
+                route=if(output==null)"Sem rota ativa" else when(output.type){
+                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER->"Alto-falante";AudioDeviceInfo.TYPE_BLUETOOTH_SCO,AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,AudioDeviceInfo.TYPE_BLE_HEADSET,AudioDeviceInfo.TYPE_BLE_SPEAKER->"Bluetooth";else->"Outra saída"
+                }
+                delay(1100)
+            }
+        }
+        BackHandler(enabled=pick!=0L || page!=0){if(pick!=0L)pick=0 else page=0}
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=20.dp)){
+            val wide=maxWidth>=760.dp
+            if(selected!=null){
+                Detail(selected){pick=0}
+                return@BoxWithConstraints
+            }
+            val head:@Composable ()->Unit={
+                Column(verticalArrangement=Arrangement.spacedBy(14.dp)){
+                    Text("TabCapture Lab",fontSize=29.sp,fontWeight=FontWeight.Bold)
+                    Text("${android.os.Build.MODEL}   /   Android ${android.os.Build.VERSION.RELEASE}   /   v${BuildConfig.VERSION_NAME}",color=muted)
+                    Panel{
+                        Text("Shizuku   ·   $sh",color=mint,fontWeight=FontWeight.SemiBold)
+                        Text("Rota de comunicação   ·   $route",color=muted)
+                        meters.forEachIndexed{ch,v->
+                            Row{Text(Lab.names[ch],Modifier.weight(1f));Text(if(v<=-100)"—" else "$v dB",color=muted)}
+                            LinearProgressIndicator(progress={((v+75)/75f).coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().height(7.dp),color=if(ch==0)peach else mint)
+                        }
+                    }
+                    Text(status,color=if(busy)peach else mint,fontWeight=FontWeight.Medium)
+                    if(busy)Button({startService(Intent(this@Main,Session::class.java).setAction("stop"))},Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=peach)){Text("Parar captura")}
+                }
+            }
+            val body:@Composable ()->Unit={
+                Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        listOf("Integrado","Individual","Histórico (${all.size})").forEachIndexed{k,label->FilterChip(page==k,{page=k},{Text(label)})}
+                    }
+                    when(page){
+                        0->Panel{
+                            Text("Teste de 60 segundos",fontSize=21.sp,fontWeight=FontWeight.Bold)
+                            Text("Entre na chamada, selecione a saída no Teams ou Meet e volte aqui. O teste não troca a rota.",color=muted)
+                            Choice("Teams","Meet",teams){teams=it}
+                            Choice("Bluetooth","Alto-falante",bluetooth){bluetooth=it}
+                            Lab.steps.forEachIndexed{j,s->Row{Text("%02d s".format(j*10),Modifier.width(66.dp),color=mint);Text(s)}}
+                            Button({confirm=9},Modifier.fillMaxWidth(),enabled=!busy){Text("Iniciar teste integrado")}
+                        }
+                        1->Panel{
+                            Text("Diagnóstico individual",fontSize=21.sp,fontWeight=FontWeight.Bold)
+                            Text("A01–A03 verificam o ambiente. A04–A08 duram até 15 s. Use A05 fora da chamada e A06–A07 durante a chamada.",color=muted)
+                            Lab.tests.forEachIndexed{j,label->OutlinedButton({if(j<3)request(j+1,label,bluetooth)else confirm=j+1},Modifier.fillMaxWidth(),enabled=!busy){Text(label)}}
+                        }
+                        else->if(all.isEmpty())Text("Os resultados ficarão aqui.")else all.forEach{r->
+                            Panel{
+                                Text(r.title,fontWeight=FontWeight.Bold)
+                                Text(SimpleDateFormat("dd/MM HH:mm:ss",Locale.getDefault()).format(java.util.Date(r.id))+"  ·  "+r.state,color=muted)
+                                TextButton({pick=r.id},enabled=!busy){Text("Abrir resultado")}
+                            }
+                        }
+                    }
+                    if(page!=2 && all.isNotEmpty())TextButton({pick=all.first().id},enabled=!busy){Text("Ver último resultado")}
+                }
+            }
+            if(wide)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(24.dp)){
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical=24.dp)){head()}
+                Column(Modifier.weight(1.2f).verticalScroll(rememberScrollState()).padding(vertical=24.dp)){body()}
+            }else Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical=16.dp)){head();body()}
+        }
+        if(confirm!=0){
+            val t=confirm
+            val label=if(t==9)"T0${1+(if(teams)0 else 2)+(if(bluetooth)0 else 1)} • ${if(teams)"Teams" else "Meet"} / ${if(bluetooth)"Bluetooth" else "Alto-falante"}" else Lab.tests[t-1]
+            AlertDialog(onDismissRequest={confirm=0},title={Text(label)},text={Text(when(t){
+                5->"Reduza o volume. Um tom de referência será reproduzido e gravado. Use fora de chamadas."
+                8->"A tela será gravada localmente. Oculte informações privadas."
+                9->"A tela, o microfone e o áudio de comunicação serão gravados no Tab. Avise todos e confirme o consentimento. Escolha a tela inteira no Android e volte à chamada. Acompanhe as etapas na notificação."
+                else->"O teste grava áudio localmente. Confirme a concordância de todos os participantes."
+            })},confirmButton={TextButton({confirm=0;request(t,label,bluetooth)}){Text("Concordo e autorizo")}},dismissButton={TextButton({confirm=0}){Text("Cancelar")}})
+        }
+    }
+    @Composable private fun Detail(r:Run,back:()->Unit){
+        var play by remember{mutableStateOf<File?>(null)}
+        var remove by remember{mutableStateOf(false)}
+        val files=remember(r.id){r.dir(this).listFiles()?.filter{it.extension in listOf("wav","mp4")}?.sortedBy{it.name}.orEmpty()}
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            TextButton(back){Text("‹ Voltar")}
+            Text(r.title,fontSize=23.sp,fontWeight=FontWeight.Bold)
+            Text(r.state,color=mint)
+            play?.let{file->key(file.path){
+                if(file.extension=="mp4")AndroidView(factory={c->VideoView(c).apply{
+                    setMediaController(MediaController(c))
+                    setVideoPath(file.path);setOnErrorListener{_,_,_->toast("Vídeo indisponível");true};start()
+                }},modifier=Modifier.fillMaxWidth().height(260.dp),onRelease={it.stopPlayback()})
+                else DisposableEffect(file){
+                    val p=MediaPlayer()
+                    runCatching{p.setDataSource(file.path);p.prepare();p.start();p.setOnCompletionListener{play=null}}.onFailure{toast("Áudio indisponível")}
+                    onDispose{p.release()}
+                }
+                TextButton({play=null}){Text("Parar reprodução")}
+            }}
+            files.forEach{f->
+                val label=when(f.name){"0.wav"->"Minha voz";"1.wav"->"Comunicação";"2.wav"->"Mídia";"tela.mp4"->"Tela sem som";else->"Vídeo combinado"}
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    OutlinedButton({play=f},Modifier.weight(1f)){Text("▶  $label")}
+                    TextButton({write(f,r)}){Text("Exportar")}
+                }
+            }
+            if(r.state=="Conferir gravação"){
+                val full=r.title.startsWith("T")
+                val items=if(full)listOf("A tela está visível e o vídeo reproduz","Ouvi cada fala em sua faixa e as duas juntas","A outra pessoa me ouviu durante o teste","A sincronia parece correta e a rota foi mantida")
+                    else listOf("Conferi a reprodução de cada arquivo esperado")
+                val checked=remember{mutableStateListOf<Boolean>().apply{repeat(items.size){add(false)}}}
+                items.forEachIndexed{j,s->Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked[j],{checked[j]=it});Text(s)}}
+                fun mark(state:String){
+                    val updated=JSONObject(r.json).put("conferência",state).put("sincroniaMedida","pendente")
+                    Lab.io.execute{Lab.dao(this@Main).put(r.copy(state=state,json=updated.toString()))}
+                }
+                Button({mark("Aprovado manualmente")},enabled=checked.all{it}){Text("Confirmar resultado")}
+                TextButton({mark("Parcial • falha na conferência")}){Text("Registrar falha")}
+            }
+            Button({getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("TabCapture",r.report()));toast("Diagnóstico copiado")}){Text("Copiar diagnóstico")}
+            OutlinedButton({write(null,r)}){Text("Exportar JSON")}
+            TextButton({remove=true}){Text("Excluir sessão",color=peach)}
+            Text(r.report(),fontSize=13.sp,color=muted)
+        }
+        if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Excluir toda a sessão?")},text={Text("Os arquivos locais e o relatório serão apagados.")},confirmButton={TextButton({play=null;back();Lab.io.execute{val d=r.dir(this);if(!d.exists()||d.deleteRecursively())Lab.dao(this).remove(r)}}){Text("Excluir")}},dismissButton={TextButton({remove=false}){Text("Cancelar")}})
+    }
+}
+@Composable fun Panel(content:@Composable ColumnScope.()->Unit){
+    Column(Modifier.fillMaxWidth().background(slate,RoundedCornerShape(22.dp)).padding(18.dp),verticalArrangement=Arrangement.spacedBy(11.dp),content=content)
+}
+@Composable fun Choice(a:String,b:String,left:Boolean,select:(Boolean)->Unit){
+    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+        FilterChip(left,{select(true)},{Text(a)})
+        FilterChip(!left,{select(false)},{Text(b)})
+    }
+}
