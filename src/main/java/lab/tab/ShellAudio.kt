@@ -49,7 +49,8 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
                 o.put("sink",if(loop.builderSink()!=null)"context-builder" else "legacy")
                 "OK"
             }.getOrElse {trace.failure(it)})
-            o.put("atribuiçãoShell",context.attributionSource.uid==Process.myUid() &&
+            o.put("verificação","Identidade local, permissões e métodos. Sem registro de política ou leitura.")
+            o.put("atribuiçãoShellLocal",context.attributionSource.uid==Process.myUid() &&
                 context.attributionSource.packageName==context.opPackageName)
             return o.toString()
         } finally { Binder.restoreCallingIdentity(identity) }
@@ -83,22 +84,23 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
                     val count=r.channelCount
                     client.report(channel,-99,"FORMAT:${r.sampleRate}:$count:${r.audioFormat}:state=${r.state}")
                     check(r.state==AudioRecord.STATE_INITIALIZED && count in 1..2 &&
-                        r.audioFormat==AudioFormat.ENCODING_PCM_16BIT && r.sampleRate==RATE)
+                        r.audioFormat==AudioFormat.ENCODING_PCM_16BIT && r.sampleRate in 8000..96000 && (channel==0 || r.sampleRate==RATE))
+                    val pcm=PcmNormalizer(r.sampleRate,count)
                     trace.step("RECORD_START")
                     r.startRecording()
                     trace.step("RECORD_STARTED")
                     check(r.recordingState==AudioRecord.RECORDSTATE_RECORDING)
-                    val b=ByteArray(1920*count)
+                    val b=pcm.output
                     trace.step("FIRST_READ")
                     var next=0L
-                    var samples=0L
+                    var inputFrames=0L
                     var lastRoute=-1
                     val stamp=AudioTimestamp()
                     var silence="unset"
                     var lastRead=System.nanoTime()
                     val data=DataOutputStream(file)
                     while(running.get() && System.nanoTime()<minOf(deadlineNs,windowEnd)){
-                        val bytes=r.read(b,0,b.size,AudioRecord.READ_NON_BLOCKING)
+                        val bytes=r.read(pcm.input,0,pcm.input.size,AudioRecord.READ_NON_BLOCKING)
                         if(bytes==0){
                             if(System.nanoTime()-lastRead>2_000_000_000L){
                                 client.report(channel,-99,"ERROR:NoSamples");break
@@ -107,17 +109,18 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
                             continue
                         }
                         if(bytes<0){client.report(channel,-99,"READ:$bytes:${trace.name}");break}
-                        val n=monoInPlace(b,bytes,count)
-                        if(samples==0L)trace.step("STREAM")
+                        if(inputFrames==0L)trace.step("STREAM")
+                        inputFrames+=bytes/(2*count)
                         val now=System.nanoTime()
                         lastRead=now
                         val hasTime=runCatching {
                             r.getTimestamp(stamp,AudioTimestamp.TIMEBASE_MONOTONIC)==0 &&
                                 stamp.framePosition>0 && stamp.nanoTime>0
                         }.getOrDefault(false)
-                        val start=if(hasTime) stamp.nanoTime+(samples-stamp.framePosition)*1000000000L/RATE
-                            else now-n*500000000L/RATE
-                        samples+=n/2
+                        val start=if(hasTime) pcm.timestamp(stamp.nanoTime,stamp.framePosition)
+                            else pcm.timestamp(now,inputFrames)
+                        val n=pcm.convert(bytes)
+                        if(n==0)continue
                         // Discard warm-up samples while the other source starts.
                         if(start>=windowStart && start<windowEnd){
                             data.writeLong(start)
@@ -135,6 +138,9 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
                             lastRoute=route
                             next=now+150000000
                         }
+                    }
+                    if(count==2)with(pcm.stats){
+                        client.report(channel,-99,"STEREO:peakRmsDb=$peakLeft,$peakRight:recoverLR=$left,$right")
                     }
                 }
             } catch(t:Throwable) {
@@ -160,28 +166,39 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
     }
     override fun destroy(){ running.set(false); exitProcess(0) }
 }
-private fun format(mask:Int)=AudioFormat.Builder().setSampleRate(RATE).setChannelMask(mask)
-    .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
+private fun format(mask:Int,rate:Int=RATE)=AudioFormat.Builder().apply{
+    if(rate!=0)setSampleRate(rate)
+}.setChannelMask(mask).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
 
-private fun recordBuilder(ctx:Context,mask:Int,trace:Stage):AudioRecord.Builder {
-    val min=AudioRecord.getMinBufferSize(RATE,mask,AudioFormat.ENCODING_PCM_16BIT)
-    val buffer=maxOf(if(mask==AudioFormat.CHANNEL_IN_MONO)19200 else 38400,min*2)
-    trace.step("BUFFER_${min}_$buffer")
-    return AudioRecord.Builder().setContext(ctx).setBufferSizeInBytes(buffer)
+private fun minimum(mask:Int,rate:Int,trace:Stage):Int {
+    trace.step("BUFFER_QUERY_$rate")
+    val min=AudioRecord.getMinBufferSize(rate,mask,AudioFormat.ENCODING_PCM_16BIT)
+    trace.step("BUFFER_MIN_${rate}_$min")
+    return bufferBytes(min,rate,if(mask==AudioFormat.CHANNEL_IN_MONO)1 else 2)
 }
 
-@android.annotation.SuppressLint("MissingPermission") // ShellAudio checks RECORD_AUDIO before this call.
-private fun microphone(ctx:Context,trace:Stage):AudioRecord {
-    fun build(mask:Int):AudioRecord {
-        val builder=recordBuilder(ctx,mask,trace).setAudioSource(MediaRecorder.AudioSource.MIC)
-            .setAudioFormat(format(mask))
-        trace.step(if(mask==AudioFormat.CHANNEL_IN_MONO)"MIC_BUILD_MONO" else "MIC_BUILD_STEREO")
-        return builder.build()
-    }
-    trace.step("MIC_CONFIG")
-    return negotiateMic(trace){stereo->
-        build(if(stereo)AudioFormat.CHANNEL_IN_STEREO else AudioFormat.CHANNEL_IN_MONO)
-    }
+private fun recordBuilder(ctx:Context,mask:Int,trace:Stage,rate:Int=RATE):AudioRecord.Builder {
+    val builder=AudioRecord.Builder().setContext(ctx)
+    if(rate==0)return builder
+    val buffer=minimum(mask,rate,trace)
+    trace.step("BUFFER_$buffer")
+    return builder.setBufferSizeInBytes(buffer)
+}
+
+@android.annotation.SuppressLint("MissingPermission")
+private fun microphone(ctx:Context,trace:Stage):AudioRecord = negotiateMic(trace){f->
+    val mask=if(f.channels==1)AudioFormat.CHANNEL_IN_MONO else AudioFormat.CHANNEL_IN_STEREO
+    val builder=recordBuilder(ctx,mask,trace,f.rate).setAudioSource(MediaRecorder.AudioSource.MIC)
+        .setAudioFormat(format(mask,f.rate))
+    trace.step("MIC_BUILD_${f.rate}_${f.channels}")
+    val r=builder.build()
+    try{
+        trace.step("MIC_ACTUAL_${r.sampleRate}_${r.channelCount}_${r.audioFormat}_${r.state}")
+        require(r.state==AudioRecord.STATE_INITIALIZED && r.channelCount==f.channels &&
+            r.audioFormat==AudioFormat.ENCODING_PCM_16BIT && r.sampleRate in 8000..96000)
+        if(r.sampleRate!=f.rate)minimum(mask,r.sampleRate,trace)
+        r
+    }catch(t:Throwable){r.release();throw t}
 }
 
 // Android audio-policy path also used by scrcpy. Restrict each mix to ONE usage.
@@ -198,14 +215,26 @@ private class Loop(val ctx:Context,val trace:Stage) {
     }catch(_:NoSuchMethodException){null}
     fun checkApi(){
         trace.step("PROBE_RULE")
+        rb.getConstructor()
+        rb.getMethod("build")
+        rule.getField("RULE_MATCH_ATTRIBUTE_USAGE")
         rb.getMethod("addMixRule",Int::class.javaPrimitiveType,Any::class.java)
         rb.getMethod("voiceCommunicationCaptureAllowed",Boolean::class.javaPrimitiveType)
         trace.step("PROBE_MIX")
-        type("AudioMix\$Builder").getConstructor(rule)
+        type("AudioMix\$Builder").apply{
+            getConstructor(rule)
+            getMethod("setFormat",AudioFormat::class.java)
+            getMethod("setRouteFlags",Int::class.javaPrimitiveType)
+            getMethod("build")
+        }
         mix.getField("ROUTE_FLAG_LOOP_BACK_RENDER")
         trace.step("PROBE_POLICY")
-        type("AudioPolicy\$Builder").getConstructor(Context::class.java)
-        policy.getMethod("createAudioRecordSink",mix)
+        type("AudioPolicy\$Builder").apply{
+            getConstructor(Context::class.java)
+            getMethod("addMix",mix)
+            getMethod("build")
+        }
+        if(builderSink()==null)policy.getMethod("createAudioRecordSink",mix)
         registration("registerAudioPolicyStatic")
         registration("unregisterAudioPolicyAsyncStatic")
     }
@@ -233,9 +262,9 @@ private class Loop(val ctx:Context,val trace:Stage) {
         val ap=pb.getMethod("build").invoke(p)
         trace.step("POLICY_REGISTER")
         val rc=registration("registerAudioPolicyStatic").invoke(null,ap) as Int
+        if(rc==0)active=ap
         trace.step("POLICY_RESULT_$rc")
         check(rc==0)
-        active=ap
         trace.step("SINK_LOOKUP")
         val method=builderSink()
         val sink=if(method!=null){
@@ -244,6 +273,7 @@ private class Loop(val ctx:Context,val trace:Stage) {
             trace.step("SINK_BUILD_CONTEXT")
             method.invoke(ap,m,recorder)
         }else{
+            minimum(AudioFormat.CHANNEL_IN_STEREO,RATE,trace)
             trace.step("SINK_BUILD_LEGACY")
             policy.getMethod("createAudioRecordSink",mix).invoke(ap,m)
         }

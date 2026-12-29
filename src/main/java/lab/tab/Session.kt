@@ -109,6 +109,10 @@ class Session:Service(){
             if(reason.isNotEmpty()){save("Inconclusivo • interrompido");return}
             val preparing=System.nanoTime()
             val prepareUntil=preparing+8_000_000_000L
+            if(test==5){
+                Lab.status.value="Preparando tom de 440 Hz…"
+                tone=reference(events)
+            }
             for(ch in channels){
                 if(reason.isNotEmpty())break
                 ParcelFileDescriptor.open(File(dir,"$ch.raw"),ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_WRITE_ONLY).use{
@@ -136,7 +140,6 @@ class Session:Service(){
             remote?.commitWindow(start,deadline)
             info.put("origemNs",start).put("ms",secs*1000)
             save("Inconclusivo • sessão em andamento ou interrompida")
-            if(test==5 && reason.isEmpty())tone=reference()
             var last=-1
             while(reason.isEmpty() && System.nanoTime()<deadline){
                 if(gate.error.isNotEmpty())break
@@ -165,6 +168,9 @@ class Session:Service(){
                 }
                 Thread.sleep(100)
             }
+        }catch(e:ReferenceFailure){
+            events.add("TONE:FAILED:"+e.step)
+            issue="Inconclusivo • falha na reprodução do tom"
         }catch(_:CaptureNotReady){
             if(gate.error.isEmpty() && reason.isEmpty())issue="Inconclusivo • tempo de preparo esgotado"
         }catch(t:Throwable){
@@ -200,6 +206,11 @@ class Session:Service(){
                         .put("lacunasMs",tr.lostMs).put("inícioMs",tr.offsetMs))
                 }
             }
+            val pattern=if(test==5)tracks[2]?.let{measureReference(it.x)} else null
+            if(pattern!=null)info.put("referência440",JSONObject().put("tomPct",pattern.tonePercent)
+                .put("pausasPct",pattern.quietPercent).put("blocos100ms",pattern.blocks).put("confere",pattern.matches))
+            for(ch in channels)info.put("amostras$ch",events.any{it.startsWith("$ch:READY:")})
+            if(channels.any{it!=0})info.put("políticaRegistrada",events.any{it.endsWith(":STEP:POLICY_RESULT_0")})
             val echo=if(tracks.size==2){
                 val a=tracks.getValue(0)
                 val b=tracks.getValue(1)
@@ -231,20 +242,34 @@ class Session:Service(){
                 events.any{it.contains("READ:")}->"Inconclusivo • erro de leitura da fonte"
                 events.any{it.contains("ERROR:")}->"Erro interno • fonte"
                 gate.blockedChannels().isNotEmpty()->"Silenciado pelo Android • "+gate.blockedChannels().joinToString{Lab.names[it]}
-                else->verdict(tracks,channels,full,videoOk,false,routeOk,echo.suspect)
+                else->controlResult(verdict(tracks,channels,full,videoOk,false,routeOk,echo.suspect),test==5,pattern)
             }
             save(result)
             cleanupAudio(dir,channels,result=="Conferir gravação" && rawFiles.size==channels.size)
         }catch(t:Throwable){save("Erro interno • "+t.javaClass.simpleName)}
         finally{File(dir,"mix.tmp").delete()}
     }
-    private fun reference():AudioTrack {
-        val x=ShortArray(RATE*3){(4000*sin(2*PI*440*it/RATE)).toInt().toShort()}
-        return AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
-            .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-            .setBufferSizeInBytes(x.size*2).setTransferMode(AudioTrack.MODE_STATIC).build()
-            .apply{write(x,0,x.size);setLoopPoints(0,x.size,2);play()}
+    private fun reference(events:MutableList<String>):AudioTrack {
+        val x=referencePcm()
+        var track:AudioTrack?=null
+        try{
+            val t=AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                .setBufferSizeInBytes(x.size*2).setTransferMode(AudioTrack.MODE_STATIC).build()
+            track=t
+            verifyPlayback({t.write(x,0,x.size)},{t.state==AudioTrack.STATE_INITIALIZED},
+                {t.setLoopPoints(0,x.size,11)},{t.play();t.playState==AudioTrack.PLAYSTATE_PLAYING},{
+                    val until=System.nanoTime()+1500000000L
+                    while(reason.isEmpty() && t.playbackHeadPosition==0 && System.nanoTime()<until)Thread.sleep(20)
+                    reason.isEmpty() && t.playbackHeadPosition>0
+                }){events.add("TONE:$it")}
+            return t
+        }catch(e:Throwable){
+            runCatching{track?.release()}
+            events.add(diagnostic("TONE",e))
+            throw (e as? ReferenceFailure ?: ReferenceFailure("SETUP"))
+        }
     }
 }
 private fun kotlinx.coroutines.flow.MutableStateFlow<List<Int>>.updateMeter(ch:Int,db:Int){

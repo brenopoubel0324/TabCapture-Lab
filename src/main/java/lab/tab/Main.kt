@@ -103,8 +103,8 @@ class Main:ComponentActivity(){
                     else {
                         bridge.open(info)
                         val o=info.getJSONObject("shell")
-                        if(t==3)if(o.getString("api")=="OK")"APIs localizadas" else "Incompatível"
-                        else if(listOf("RECORD_AUDIO","CAPTURE_AUDIO_OUTPUT","CAPTURE_VOICE_COMMUNICATION_OUTPUT","MODIFY_AUDIO_ROUTING").any{!o.getBoolean(it)})"Bloqueado • permissão ausente" else "Permissões presentes"
+                        if(t==3)if(o.getString("api")=="OK")"Métodos localizados • política ainda não testada" else "Incompatível"
+                        else if(listOf("RECORD_AUDIO","CAPTURE_AUDIO_OUTPUT","CAPTURE_VOICE_COMMUNICATION_OUTPUT","MODIFY_AUDIO_ROUTING").any{!o.getBoolean(it)})"Bloqueado • permissão ausente" else "Permissões presentes • captura ainda não testada"
                     }
                 }catch(_:WrongProviderUid){"Incompatível • use o provedor via ADB"}
                 catch(_:PermissionMissing){"Autorização do provedor ausente"}
@@ -225,7 +225,8 @@ class Main:ComponentActivity(){
             val t=confirm
             val label=if(t==9)"T0${1+(if(teams)0 else 2)+(if(bluetooth)0 else 1)} • ${if(teams)"Teams" else "Meet"} / ${if(bluetooth)"Bluetooth" else "Alto-falante"}" else Lab.tests[t-1]
             AlertDialog(onDismissRequest={confirm=0},title={Text(label)},text={Text(when(t){
-                5->"Reduza o volume. Um tom de referência será reproduzido e gravado. Use fora de chamadas."
+                4->"Fora de chamadas, fale por pelo menos cinco segundos após o início da contagem. Depois ouça Minha voz."
+                5->"Fora de chamadas, reduza o volume e pause outras mídias. O tom de 440 Hz alterna com pausas de 1 s desde o preparo, por até 24 s. A gravação dura 15 s."
                 8->"A tela será gravada localmente. Oculte informações privadas."
                 7->"Com todos de acordo, fale sozinho nos primeiros 5 s. Dos 5 aos 10 s, só a outra pessoa fala. Dos 10 aos 15 s, falem juntos. A notificação indica as etapas."
                 9->"A tela, o microfone e o áudio de comunicação serão gravados no Tab. Avise todos e confirme o consentimento. Escolha a tela inteira no Android e volte à chamada. Acompanhe as etapas na notificação."
@@ -282,12 +283,18 @@ class Main:ComponentActivity(){
                     TextButton({write(f,r)}){Text("Exportar")}
                 }
             }
-            if(!old && r.state=="Conferir gravação"){
+            val media=r.title.startsWith("A05")
+            val pattern=meta.optJSONObject("referência440")
+            if(media && pattern!=null)Text("440 Hz: "+pattern.optInt("tomPct")+"% dos blocos de tom e "+pattern.optInt("pausasPct")+"% das pausas conferem.")
+            if(media && pattern==null)Text("Sem análise do padrão de referência. Repita A05 na versão atual.",color=peach)
+            if(!old && (!media || pattern?.optBoolean("confere")==true) && r.state=="Conferir gravação"){
                 val full=r.title.startsWith("T")
                 val items=if(full)listOf("A tela está visível e o vídeo reproduz","Ouvi cada fala em sua faixa e as duas juntas","A outra pessoa me ouviu durante o teste","A sincronia parece correta e a rota foi mantida")
+                    else if(r.title.startsWith("A04"))listOf("Ouvi minha frase com clareza na faixa Minha voz")
+                    else if(media)listOf("Ouvi o tom alternando com pausas na faixa Mídia")
                     else if(r.title.startsWith("A07"))listOf("Ouvi minha voz na faixa Microfone e a outra em Comunicação","Nos últimos 5 s, ouvi falas distintas no mesmo intervalo nas duas faixas","A outra pessoa me ouviu durante o teste")
                     else listOf("Conferi a reprodução de cada arquivo esperado")
-                val checked=remember{mutableStateListOf<Boolean>().apply{repeat(items.size){add(false)}}}
+                val checked=remember(r.id){mutableStateListOf<Boolean>().apply{repeat(items.size){add(false)}}}
                 items.forEachIndexed{j,s->Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked[j],{checked[j]=it});Text(s)}}
                 fun mark(state:String){
                     val updated=JSONObject(r.json).put("conferência",state).put("sincroniaMedida","pendente")

@@ -82,16 +82,16 @@ class DiagnosticsTest {
         assertThrows(IllegalArgumentException::class.java){monoInPlace(b,1924,1)}
     }
     @Test fun micMonoIsPreferred(){
-        val calls=mutableListOf<Boolean>()
+        val calls=mutableListOf<MicFormat>()
         negotiateMic(Stage{}){calls.add(it)}
-        assertEquals(listOf(false),calls)
+        assertEquals(listOf(MicFormat(RATE,1)),calls)
     }
     @Test fun micNegotiationKeepsOriginalFailure(){
         val entries=mutableListOf<String>()
         val trace=Stage{entries.add(it)}
         trace.step("MIC_BUILD_MONO")
         val mode=negotiateMic(trace){stereo->
-            if(!stereo)throw UnsupportedOperationException("Cannot create AudioRecord")
+            trace.step("MIC_BUILD_MONO");if(stereo.channels==1)throw UnsupportedOperationException("Cannot create AudioRecord")
             "stereo"
         }
         assertEquals("stereo",mode)
@@ -104,11 +104,11 @@ class DiagnosticsTest {
         }
         assertEquals(1,count)
     }
-    @Test fun micGivesUpAfterOneFallback(){
+    @Test fun micExhaustsBoundedFormats(){
         var count=0
         assertThrows(UnsupportedOperationException::class.java){
             negotiateMic(Stage{}){count++;throw UnsupportedOperationException()}
         }
-        assertEquals(2,count)
+        assertEquals(5,count)
     }
 }

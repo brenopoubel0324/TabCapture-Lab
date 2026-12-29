@@ -1,6 +1,6 @@
-# TabCapture Lab 0.1.2 • teste privado
+# TabCapture Lab 0.1.3 • teste privado
 
-[Roteiro da candidata 0.1.2](docs/reteste-0.1.2.md). A release pública vinculada abaixo é a versão anterior.
+[Roteiro da candidata 0.1.3](docs/reteste-0.1.3.md). A release pública vinculada abaixo é a 0.1.1.
 
 Experimento local para o Galaxy Tab S10+ com Android 17. Pacote `lab.tab.capture`, Android 14 ou superior. A compatibilidade do áudio de chamadas depende do sistema, do firmware e do aplicativo. O teste não usa root nem um PC. Use uma reunião de ensaio com autorização de todos e de acordo com as regras da organização.
 
@@ -20,7 +20,7 @@ A 0.1.1 (código 2) mantém o pacote e a chave experimental da 0.1.0. Se você i
 
 ## Primeira rodada
 
-- Fora da chamada, use A04 e fale por 5 segundos. A05 toca um tom de 440 Hz para testar mídia. Abaixe o volume primeiro. A08 testa apenas vídeo. Autorize a captura local da tela inteira na caixa do Android. O conteúdo é gravado no Tab. Não acione Apresentar ou Compartilhar no Teams ou Meet.
+- Fora da chamada, use A04 e fale por 5 segundos. A05 alterna um tom de 440 Hz e pausas de um segundo desde o preparo para testar mídia. Abaixe o volume primeiro. A08 testa apenas vídeo. Autorize a captura local da tela inteira na caixa do Android. O conteúdo é gravado no Tab. Não acione Apresentar ou Compartilhar no Teams ou Meet.
 - Entre na chamada combinada, confira se ambos se escutam e use fone Bluetooth primeiro. No TabCapture, rode A06 com a outra pessoa falando e A07 com ambos. O cronômetro começa depois da primeira amostra de cada fonte. O preparo descarta o áudio inicial e tem limite de 8 s após a conexão do serviço. No A07, fale sozinho de 0 a 5 s, deixe a outra pessoa falar de 5 a 10 s e falem juntos de 10 a 15 s. Combine a sequência antes e acompanhe a notificação. Retorne à chamada em cada teste. Confira as faixas isoladas após a chamada, evitando reproduzi-las para os participantes.
 - Em Integrado, marque a plataforma e a saída já escolhida na reunião. A seleção registra a intenção. O app não altera a rota do áudio. A plataforma é informada manualmente. Selecione Iniciar e aceite a captura da tela inteira. A caixa de diálogo do Android pode usar o termo compartilhamento para a autorização local. Não há transmissão pelo TabCapture.
 - Volte ao Teams ou Meet e siga o relógio abaixo. Evite mudar a orientação e a rota durante esses 60 segundos. Um toque curto de vibração pode marcar as etapas se o sistema permitir. Pare na notificação se a outra pessoa deixar de ouvir você. A combinação pode demorar após a gravação.

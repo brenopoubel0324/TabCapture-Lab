@@ -53,28 +53,26 @@ fun <T> probeWithRetry(attempt:(String)->T, report:(Int,Exception)->Unit, pause:
     error("unreachable")
 }
 
-fun monoInPlace(bytes:ByteArray,size:Int,channels:Int):Int {
-    require(channels in 1..2 && size in 0..bytes.size && size%(2*channels)==0)
-    if(channels==1)return size
-    var j=0
-    for(i in 0 until size step 4){
-        val left=(bytes[i].toInt() and 255)+(bytes[i+1].toInt() shl 8)
-        val right=(bytes[i+2].toInt() and 255)+(bytes[i+3].toInt() shl 8)
-        val sample=(left+right)/2
-        bytes[j++]=sample.toByte()
-        bytes[j++]=(sample shr 8).toByte()
+data class MicFormat(val rate:Int,val channels:Int)
+private val formats=listOf(MicFormat(RATE,1),MicFormat(RATE,2),MicFormat(44100,1),
+    MicFormat(16000,1),MicFormat(0,1)) // 0 leaves the sample rate to Android.
+
+// Only negotiate construction. Never retry a denied request or startRecording().
+fun <T> negotiateMic(trace:Stage, build:(MicFormat)->T):T {
+    for((index,format) in formats.withIndex()){
+        trace.step("MIC_REQUEST_${format.rate}_${format.channels}")
+        try{return build(format)}
+        catch(e:Exception){
+            if(index==formats.lastIndex || (e !is UnsupportedOperationException && e !is IllegalArgumentException) ||
+                generateSequence<Throwable>(e){it.cause}.take(12).any{it is SecurityException || it is PermissionMissing})throw e
+            trace.recovered(e)
+        }
     }
-    return j
+    error("unreachable")
 }
 
-// Only the construction step may negotiate a second format. No duplicate
-// startRecording(), no retry for permission errors or after streaming starts.
-fun <T> negotiateMic(trace:Stage, build:(stereo:Boolean)->T):T {
-    return try {build(false)}
-    catch(e:UnsupportedOperationException){
-        if(generateSequence<Throwable>(e){it.cause}.take(6).any{it is SecurityException})throw e
-        trace.recovered(e)
-        trace.step("MIC_RETRY_STEREO")
-        build(true)
-    }
+fun bufferBytes(min:Int,rate:Int,channels:Int):Int {
+    require(min in 1..1048576 && rate in 8000..96000 && channels in 1..2)
+    val frame=2*channels
+    return maxOf(rate/5*frame,((min*2+frame-1)/frame)*frame)
 }
