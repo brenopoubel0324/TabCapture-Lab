@@ -6,6 +6,8 @@ Experimento local para o Galaxy Tab S10+ com Android 17. Pacote `lab.tab.capture
 
 A 0.1.1 (código 2) mantém o pacote e a chave experimental da 0.1.0. Se você instalou o APK assinado original, escolha **Atualizar** sem desinstalar. APKs de desenvolvimento com outra assinatura não são compatíveis com essa atualização. As sessões anteriores continuam no histórico. Repita o A07 e os testes integrados antigos, pois o cálculo de tamanho das faixas falhava a partir de 44.740 ms. Não é possível recuperar arquivos já apagados pela 0.1.0.
 
+[Baixar a release 0.1.1](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.1) · [Roteiro de instalação e testes via ADB](docs/testes-adb.md)
+
 ## Como preparar o Tab
 
 1. Instale o [Shizuku oficial](https://shizuku.rikka.app/download/) e o APK assinado do TabCapture Lab. Se o Android pedir, autorize a instalação somente para a fonte usada e retire a autorização em seguida. Não desative proteções corporativas.
