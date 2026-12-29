@@ -62,9 +62,10 @@ class Bridge(c:Context,val lost:()->Unit):ServiceConnection {
         check(latch.await(8,TimeUnit.SECONDS)){"Shizuku timeout"}
         return checkNotNull(connected)
     }
-    fun close(){
+    fun close():Boolean{
         closed=true
-        runCatching{connected?.stop()}
+        val done=runCatching{connected?.stop()==true}.getOrDefault(false)
         runCatching{Shizuku.unbindUserService(args,this,true)}
+        return done
     }
 }

@@ -14,6 +14,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class ShellAudio(private val base: Context) : ILab.Stub() {
     private val owner = base.packageManager.getPackageUid(BuildConfig.APPLICATION_ID,0)
     private val running = AtomicBoolean(true)
+    @Volatile private var windowStart=Long.MAX_VALUE
+    @Volatile private var windowEnd=Long.MAX_VALUE
     private val jobs = mutableListOf<Thread>()
     private val context by lazy {
         check(Process.myUid()==2000)
@@ -38,16 +40,16 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
         authorize()
         require(channel in 0..2 && running.get() && jobs.size<2)
         val remaining=deadlineNs-System.nanoTime()
-        require(remaining in 1L..61_000_000_000L)
+        require(remaining in 1L..69_000_000_000L)
         if(jobs.isEmpty()){
             client.asBinder().linkToDeath({exitProcess(0)},0)
             thread(isDaemon=true) {
-                Thread.sleep(remaining/1_000_000+1000)
+                Thread.sleep(remaining/1_000_000+4000)
                 exitProcess(0)
             }
         }
         jobs += thread(name="source-$channel") {
-            val loop=Loop(context)
+            var loop:Loop?=null
             var rec:AudioRecord?=null
             try {
                 BufferedOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(output)).use { file ->
@@ -56,7 +58,7 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
                     val r=if(channel==0) AudioRecord.Builder().setContext(context)
                         .setAudioSource(MediaRecorder.AudioSource.MIC).setAudioFormat(format())
                         .setBufferSizeInBytes(maxOf(19200,2*AudioRecord.getMinBufferSize(RATE,16,2))).build()
-                        else loop.open(channel==1)
+                        else Loop(context).also{loop=it}.open(channel==1)
                     rec=r
                     r.startRecording()
                     check(r.recordingState==AudioRecord.RECORDSTATE_RECORDING)
@@ -65,20 +67,41 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
                     var samples=0L
                     var lastRoute=-1
                     val stamp=AudioTimestamp()
+                    var silence="unset"
+                    var lastRead=System.nanoTime()
                     val data=DataOutputStream(file)
-                    while(running.get() && System.nanoTime()<deadlineNs){
-                        val n=r.read(b,0,b.size,AudioRecord.READ_BLOCKING)
-                        if(n<=0){client.report(channel,-99,"READ:$n");break}
+                    while(running.get() && System.nanoTime()<minOf(deadlineNs,windowEnd)){
+                        val n=r.read(b,0,b.size,AudioRecord.READ_NON_BLOCKING)
+                        if(n==0){
+                            if(System.nanoTime()-lastRead>2_000_000_000L){
+                                client.report(channel,-99,"ERROR:NoSamples");break
+                            }
+                            Thread.sleep(5)
+                            continue
+                        }
+                        if(n<0){client.report(channel,-99,"READ:$n");break}
                         val now=System.nanoTime()
-                        val hasTime=r.getTimestamp(stamp, AudioTimestamp.TIMEBASE_MONOTONIC)==0 && stamp.framePosition>0
+                        lastRead=now
+                        val hasTime=runCatching {
+                            r.getTimestamp(stamp,AudioTimestamp.TIMEBASE_MONOTONIC)==0 &&
+                                stamp.framePosition>0 && stamp.nanoTime>0
+                        }.getOrDefault(false)
                         val start=if(hasTime) stamp.nanoTime+(samples-stamp.framePosition)*1000000000L/RATE
                             else now-n*500000000L/RATE
                         samples+=n/2
-                        data.writeLong(start)
-                        data.writeInt(n)
-                        data.write(b,0,n)
+                        // Discard warm-up samples while the other source starts.
+                        if(start>=windowStart && start<windowEnd){
+                            data.writeLong(start)
+                            data.writeInt(n)
+                            data.write(b,0,n)
+                        }
                         if(now>next){
-                            val route=r.routedDevice?.type?:0
+                            val route=runCatching{r.routedDevice?.type}.getOrNull()?:0
+                            val state=runCatching{r.activeRecordingConfiguration?.isClientSilenced}.getOrNull()?.toString()?:"unknown"
+                            if(now>=windowStart && state!=silence){
+                                silence=state
+                                client.report(channel,level(b,n),"SILENCED:$state")
+                            }
                             client.report(channel,level(b,n),if(route!=lastRoute)"READY:$route:${if(hasTime)"ts" else "approx"}" else "")
                             lastRoute=route
                             next=now+150000000
@@ -92,15 +115,22 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
                 runCatching {client.report(channel,-99,"ERROR:${e.javaClass.simpleName}")}
             } finally {
                 runCatching { rec?.release() }
-                loop.close()
+                loop?.close()
                 runCatching { output.close() }
             }
         }
     }
-    @Synchronized override fun stop(){
+    @Synchronized override fun commitWindow(startNs:Long,endNs:Long){
+        authorize()
+        check(running.get() && windowStart==Long.MAX_VALUE && jobs.all{it.isAlive})
+        require(endNs-startNs in 1L..60_000_000_000L)
+        windowEnd=endNs
+        windowStart=startNs
+    }
+    @Synchronized override fun stop():Boolean{
         authorize()
         running.set(false)
-        jobs.forEach {it.join(350)}
+        return awaitWriters(jobs,3000)
     }
     override fun destroy(){ running.set(false); exitProcess(0) }
 }

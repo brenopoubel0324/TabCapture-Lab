@@ -66,11 +66,12 @@ class Session:Service(){
         val channels=Lab.channels(test)
         val info=Lab.meta().put("sessão",id).put("formato","PCM 48 kHz mono 16 bits")
         val events=CopyOnWriteArrayList<String>()
+        val gate=SourceGate(channels)
         val bridge=Bridge(this){if(!finishing)reason="Shizuku desconectado"}
         val meter=object:IMeter.Stub(){
             override fun report(channel:Int,db:Int,message:String){
-                if(finishing)return
-                Lab.meters.updateMeter(channel,db)
+                gate.report(channel,message)
+                if(!finishing)Lab.meters.updateMeter(channel,db)
                 if(message.isNotEmpty())events.add("$channel:$message")
             }
         }
@@ -83,6 +84,8 @@ class Session:Service(){
         var issue=""
         var lastRoute=-1
         var bound=false
+        var drained=true
+        var requestedWriter=false
         val dao=Lab.dao(this)
         fun save(result:String){
             info.put("eventos",JSONArray(events)).put("interrupção",reason)
@@ -106,21 +109,39 @@ class Session:Service(){
                 }
             }
             if(reason.isNotEmpty()){save("Inconclusivo • interrompido");return}
-            start=System.nanoTime()
-            val deadline=start+secs*1000000000L
+            val preparing=System.nanoTime()
+            val prepareUntil=preparing+8_000_000_000L
+            for(ch in channels){
+                if(reason.isNotEmpty())break
+                ParcelFileDescriptor.open(File(dir,"$ch.raw"),ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_WRITE_ONLY).use{
+                    requestedWriter=true
+                    remote!!.begin(it,ch,prepareUntil+secs*1000000000L,meter)
+                }
+            }
+            while(!gate.ready() && gate.error.isEmpty() && reason.isEmpty() && System.nanoTime()<prepareUntil){
+                Lab.status.value="Aguardando amostras de "+gate.missing().joinToString{Lab.names[it]}
+                if(!Lab.granted())reason="acesso perdido"
+                Thread.sleep(25)
+            }
+            info.put("preparoMs",(System.nanoTime()-preparing)/1000000L)
+            if(!gate.ready() || reason.isNotEmpty()){
+                events.add("sem confirmação: "+gate.missing().joinToString())
+                throw CaptureNotReady()
+            }
             if(projection!=null) {
                 val bounds=getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
                 screen.start(projection,bounds.width(),bounds.height(),resources.displayMetrics.densityDpi)
             }
-            for(ch in channels){
-                if(reason.isNotEmpty())break
-                ParcelFileDescriptor.open(File(dir,"$ch.raw"),ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_WRITE_ONLY).use{
-                    remote!!.begin(it,ch,deadline,meter)
-                }
-            }
+            if(!gate.ready() || reason.isNotEmpty() || System.nanoTime()>=prepareUntil)throw CaptureNotReady()
+            start=System.nanoTime()
+            val deadline=start+secs*1000000000L
+            remote?.commitWindow(start,deadline)
+            info.put("origemNs",start).put("ms",secs*1000)
+            save("Inconclusivo • sessão em andamento ou interrompida")
             if(test==5 && reason.isEmpty())tone=reference()
             var last=-1
             while(reason.isEmpty() && System.nanoTime()<deadline){
+                if(gate.error.isNotEmpty())break
                 val abort=abortReason(reason,!bound || Lab.available(),!bound || Lab.granted(),screen.failure)
                 if(abort.isNotEmpty()){
                     reason=abort
@@ -132,16 +153,22 @@ class Session:Service(){
                     val route=sound.communicationDevice?.type?:0
                     if(route!=lastRoute){events.add("rota $s s: $route");lastRoute=route}
                     if(full && s>=10 && (if(i.getBooleanExtra("bt",true)) route !in listOf(7,8,26,27) else route!=2))routeOk=false
-                    val msg=if(full)Lab.steps[s/10] else title.substringAfter("• ")
+                    val msg=when{
+                        full->Lab.steps[s/10]
+                        test==7->listOf("Fale só você","Só a outra pessoa fala","Falem juntos")[s/5]
+                        else->title.substringAfter("• ")
+                    }
                     Lab.status.value="$msg  ·  $s / $secs s"
                     notifications.notify(44,notice(Lab.status.value))
-                    if(full && s%10==0)runCatching {
+                    if((full && s%10==0) || (test==7 && s%5==0))runCatching {
                         getSystemService(VibratorManager::class.java).defaultVibrator.vibrate(VibrationEffect.createOneShot(120,100))
                     }
                     last=s
                 }
                 Thread.sleep(100)
             }
+        }catch(_:CaptureNotReady){
+            if(gate.error.isEmpty() && reason.isEmpty())issue="Inconclusivo • tempo de preparo esgotado"
         }catch(t:Throwable){
             events.add("falha:"+t.javaClass.simpleName)
             issue=if(t is SecurityException)"Bloqueado" else "Erro interno • "+t.javaClass.simpleName
@@ -149,13 +176,19 @@ class Session:Service(){
             finishing=true
             duration=if(start==0L)0 else min(secs*1000,((System.nanoTime()-start)/1000000L).toInt())
             runCatching{tone?.release()}
-            if(bound)bridge.close()
+            if(bound)drained=bridge.close() || !requestedWriter
             runCatching{screen.finish()}
             runCatching{projection?.stop()}
             Lab.meters.value=listOf(-100,-100,-100)
         }
         Lab.status.value="Analisando arquivos…"
         notifications.notify(44,notice("Gravação encerrada • analisando"))
+        info.put("escritaFinalizada",drained).put("silenciadasPeloSistema",JSONArray(gate.blockedChannels()))
+        val rawFiles=channels.filter{File(dir,"$it.raw").length()>0}
+        if(!drained){
+            save("Inconclusivo • fim da escrita não confirmado")
+            return
+        }
         try{
             info.put("erroVídeo",screen.failure).put("ms",duration).put("quadros",screen.frames).put("fpsAlvo",screen.fps).put("rotaCompatível",routeOk)
             val tracks=mutableMapOf<Int,Track>()
@@ -169,13 +202,19 @@ class Session:Service(){
                         .put("lacunasMs",tr.lostMs).put("inícioMs",tr.offsetMs))
                 }
             }
-            val corr=if(tracks.size==2)correlation(tracks[0]!!.x,tracks[1]!!.x) else 0.0
+            val echo=if(tracks.size==2){
+                val a=tracks.getValue(0)
+                val b=tracks.getValue(1)
+                info.put("sobreposiçãoMs",simultaneousMs(a.frames,b.frames,full))
+                echo(a.x,b.x)
+            }else Echo()
+            info.put("atrasoMs",echo.lagSamples/48.0).put("trechosSimilaresMs",echo.matchedMs)
             val delay=screen.firstUs-start/1000
             val validTime=delay in -200000..3000000
-            info.put("correlação",corr).put("tempoVídeoUs",if(validTime)delay else JSONObject.NULL)
+            info.put("correlação",echo.peak).put("tempoVídeoUs",if(validTime)delay else JSONObject.NULL)
                 .put("sincronia","Pendente de verificação audiovisual")
             val videoOk=test<8 || screen.frames>=2 && screen.failure.isEmpty()
-            if(full && videoOk && tracks.isNotEmpty()){
+            if(full && videoOk && tracks.isNotEmpty() && reason.isEmpty() && issue.isEmpty() && gate.error.isEmpty()){
                 combine(dir,tracks.values,if(validTime)max(0,delay) else 0)
                 val extractor=MediaExtractor()
                 try {
@@ -190,12 +229,16 @@ class Session:Service(){
                 reason.isNotEmpty()->"Inconclusivo • interrompido"
                 events.any{it.contains("SecurityException")}->"Bloqueado"
                 events.any{it.contains("NoSuch")||it.contains("ClassNotFound")}->"Incompatível"
-                events.any{it.contains("ERROR")||it.contains("READ:")}->"Erro interno • fonte"
-                else->verdict(tracks,channels,full,videoOk,false,routeOk,corr>0.96)
+                events.any{it.contains("ERROR:NoSamples")}->"Inconclusivo • fonte sem amostras"
+                events.any{it.contains("READ:")}->"Inconclusivo • erro de leitura da fonte"
+                events.any{it.contains("ERROR:")}->"Erro interno • fonte"
+                gate.blockedChannels().isNotEmpty()->"Silenciado pelo Android • "+gate.blockedChannels().joinToString{Lab.names[it]}
+                else->verdict(tracks,channels,full,videoOk,false,routeOk,echo.suspect)
             }
             save(result)
+            cleanupAudio(dir,channels,result=="Conferir gravação" && rawFiles.size==channels.size)
         }catch(t:Throwable){save("Erro interno • "+t.javaClass.simpleName)}
-        finally{dir.listFiles()?.filter{it.extension in listOf("raw","tmp")}?.forEach{it.delete()}}
+        finally{File(dir,"mix.tmp").delete()}
     }
     private fun reference():AudioTrack {
         val x=ShortArray(RATE*3){(4000*sin(2*PI*440*it/RATE)).toInt().toShort()}
@@ -209,3 +252,5 @@ class Session:Service(){
 private fun kotlinx.coroutines.flow.MutableStateFlow<List<Int>>.updateMeter(ch:Int,db:Int){
     synchronized(this){value=value.toMutableList().apply{set(ch,db)}}
 }
+
+private class CaptureNotReady:Exception()

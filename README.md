@@ -1,6 +1,10 @@
-# TabCapture Lab 0.1.0
+# TabCapture Lab 0.1.1
 
 Experimento local para o Galaxy Tab S10+ com Android 17. Pacote `lab.tab.capture`, Android 14 ou superior. A compatibilidade do áudio de chamadas depende do sistema, do firmware e do aplicativo. O teste não usa root nem um PC. Use uma reunião de ensaio com autorização de todos e de acordo com as regras da organização.
+
+### Atualização da versão de teste
+
+A 0.1.1 (código 2) mantém o pacote e a chave experimental da 0.1.0. Se você instalou o APK assinado original, escolha **Atualizar** sem desinstalar. APKs de desenvolvimento com outra assinatura não são compatíveis com essa atualização. As sessões anteriores continuam no histórico. Repita o A07 e os testes integrados antigos, pois o cálculo de tamanho das faixas falhava a partir de 44.740 ms. Não é possível recuperar arquivos já apagados pela 0.1.0.
 
 ## Como preparar o Tab
 
@@ -13,7 +17,7 @@ Experimento local para o Galaxy Tab S10+ com Android 17. Pacote `lab.tab.capture
 ## Primeira rodada
 
 - Fora da chamada, use A04 e fale por 5 segundos. A05 toca um tom de 440 Hz para testar mídia. Abaixe o volume primeiro. A08 testa apenas vídeo. Autorize a captura local da tela inteira na caixa do Android. O conteúdo é gravado no Tab. Não acione Apresentar ou Compartilhar no Teams ou Meet.
-- Entre na chamada combinada, confira se ambos se escutam e use fone Bluetooth primeiro. No TabCapture, rode A06 com a outra pessoa falando e A07 com ambos. Retorne à chamada em cada teste. Confira as faixas isoladas após a chamada, evitando reproduzi-las para os participantes.
+- Entre na chamada combinada, confira se ambos se escutam e use fone Bluetooth primeiro. No TabCapture, rode A06 com a outra pessoa falando e A07 com ambos. O cronômetro começa depois da primeira amostra de cada fonte. O preparo descarta o áudio inicial e tem limite de 8 s após a conexão do serviço. No A07, fale sozinho de 0 a 5 s, deixe a outra pessoa falar de 5 a 10 s e falem juntos de 10 a 15 s. Combine a sequência antes e acompanhe a notificação. Retorne à chamada em cada teste. Confira as faixas isoladas após a chamada, evitando reproduzi-las para os participantes.
 - Em Integrado, marque a plataforma e a saída já escolhida na reunião. A seleção registra a intenção. O app não altera a rota do áudio. A plataforma é informada manualmente. Selecione Iniciar e aceite a captura da tela inteira. A caixa de diálogo do Android pode usar o termo compartilhamento para a autorização local. Não há transmissão pelo TabCapture.
 - Volte ao Teams ou Meet e siga o relógio abaixo. Evite mudar a orientação e a rota durante esses 60 segundos. Um toque curto de vibração pode marcar as etapas se o sistema permitir. Pare na notificação se a outra pessoa deixar de ouvir você. A combinação pode demorar após a gravação.
 
@@ -32,7 +36,11 @@ Repita para Teams com Bluetooth (T01), Teams com alto-falante (T02), Meet com Bl
 
 Em Histórico, abra a sessão, ouça Minha voz e Comunicação separadamente e veja o Vídeo combinado. Verifique se a imagem está visível. Confirme com a outra pessoa se a chamada foi preservada. Ouvindo com fones, a faixa Comunicação deve conter as cidades, inclusive quando você conta junto. Se a voz remota aparecer apenas no microfone com alto-falante, não há evidência de captura digital. Use Registrar falha se a conferência não passar.
 
-A faixa Comunicação inclui apenas USAGE_VOICE_COMMUNICATION. Um app pode reproduzir voz em outra categoria ou impedir a captura. O teste de mídia sozinho não responde à pergunta. Os valores de nível são RMS por segundo em dBFS, com piso de −100. O filtro procura dois segundos acima de −58 dBFS por janela de fala e sinal simultâneo em pelo menos dois segundos da janela conjunta. Uma correlação absoluta acima de 0,96 sinaliza possível duplicação. Ruído ou eco podem enganar essas métricas. Verifique o conteúdo pelo ouvido. O alinhamento usa timestamps monotônicos e estimativas quando indisponíveis. A sincronia audiovisual abaixo de 200 ms continua pendente de medição externa.
+A faixa Comunicação inclui apenas USAGE_VOICE_COMMUNICATION. Um app pode reproduzir voz em outra categoria ou impedir a captura. O teste de mídia sozinho não responde à pergunta. Os valores de nível são RMS por segundo em dBFS, com piso de −100. A análise usa blocos de 20 ms acima de −58 dBFS. É preciso acumular 1 s de atividade na faixa esperada em cada etapa individual e 1 s de atividade simultânea durante a etapa conjunta. O teste examina semelhança em janelas de 0,5 s com atrasos de até 200 ms nas duas direções. Correlação absoluta de pelo menos 0,85 na verificação refinada indica possível duplicação. Essas heurísticas podem confundir ruído com fala ou deixar passar eco distorcido. Só aprove manualmente após ouvir as duas faixas e confirmar a conversa com o participante. O alinhamento usa timestamps monotônicos e estimativas quando indisponíveis. A sincronia audiovisual abaixo de 200 ms continua pendente de medição externa.
+
+A indicação de silenciamento pelo Android depende do estado fornecido por AudioRecord. O evento SILENCED:unknown significa que o sistema não forneceu a informação. O silêncio nas amostras, por si só, não comprova bloqueio. Se algum gravador não confirmar o encerramento em até 3 s, o resultado fica inconclusivo e o processamento normal não começa.
+
+Se o teste falhar ou ficar inconclusivo com amostras disponíveis, abra a sessão e escolha **Recuperar áudio em WAV**. O app tenta reconstruir cada faixa pelos blocos completos que restaram, sem alterar o resultado da sessão. A recuperação não recria vídeo nem áudio que deixou de ser capturado. Os originais brutos preservados ocupam espaço até você excluir a sessão. Exporte o que quiser guardar antes de excluí-la.
 
 Use Copiar diagnóstico ou Exportar JSON para devolver o resultado, inclusive falhas. Canais 0, 1 e 2 indicam microfone, comunicação e mídia. Os códigos de rota são tipos de AudioDeviceInfo do Android. Em geral 2 indica alto-falante, 7 Bluetooth SCO e 26 BLE headset. READY registra o dispositivo de entrada de cada gravador, que pode ser uma fonte virtual. A rota de comunicação é registrada à parte. O relatório inclui modelo, firmware e horários, sem amostras, nomes, imagens ou número de série. Revise antes de compartilhar.
 

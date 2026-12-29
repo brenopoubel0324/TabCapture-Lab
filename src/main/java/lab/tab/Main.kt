@@ -225,6 +225,7 @@ class Main:ComponentActivity(){
             AlertDialog(onDismissRequest={confirm=0},title={Text(label)},text={Text(when(t){
                 5->"Reduza o volume. Um tom de referência será reproduzido e gravado. Use fora de chamadas."
                 8->"A tela será gravada localmente. Oculte informações privadas."
+                7->"Com todos de acordo, fale sozinho nos primeiros 5 s. Dos 5 aos 10 s, só a outra pessoa fala. Dos 10 aos 15 s, falem juntos. A notificação indica as etapas."
                 9->"A tela, o microfone e o áudio de comunicação serão gravados no Tab. Avise todos e confirme o consentimento. Escolha a tela inteira no Android e volte à chamada. Acompanhe as etapas na notificação."
                 else->"O teste grava áudio localmente. Confirme a concordância de todos os participantes."
             })},confirmButton={TextButton({confirm=0;request(t,label,bluetooth)}){Text("Concordo e autorizo")}},dismissButton={TextButton({confirm=0}){Text("Cancelar")}})
@@ -233,11 +234,33 @@ class Main:ComponentActivity(){
     @Composable private fun Detail(r:Run,back:()->Unit){
         var play by remember{mutableStateOf<File?>(null)}
         var remove by remember{mutableStateOf(false)}
-        val files=remember(r.id){r.dir(this).listFiles()?.filter{it.extension in listOf("wav","mp4")}?.sortedBy{it.name}.orEmpty()}
+        var revision by remember(r.id){mutableIntStateOf(0)}
+        var recovering by remember(r.id){mutableStateOf(false)}
+        val meta=remember(r.json){JSONObject(r.json)}
+        val raw=remember(r.id){r.dir(this).listFiles()?.any{it.extension=="raw" && it.length()>0}==true}
+        val old=meta.optString("versão")=="0.1.0"
+        val files=remember(r.id,revision){r.dir(this).listFiles()?.filter{it.extension in listOf("wav","mp4")}?.sortedBy{it.name}.orEmpty()}
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
             TextButton(back){Text("‹ Voltar")}
             Text(r.title,fontSize=23.sp,fontWeight=FontWeight.Bold)
             Text(r.state,color=mint)
+            if(old)Text("Sessão da versão 0.1.0. Repita o teste para validar a simultaneidade.",color=peach)
+            if(meta.has("sobreposiçãoMs")) Text("Atividade simultânea na etapa conjunta: "+meta.getInt("sobreposiçãoMs")+" ms")
+            if(raw){
+                Text("Áudio bruto preservado no Tab. Recuperar usa os blocos completos disponíveis. Excluir sessão também remove os originais.",color=muted)
+                if(meta.has("origemNs")) OutlinedButton({
+                    play=null
+                    recovering=true
+                    Lab.io.execute {
+                        val ok=recoverWavs(r.dir(this@Main),meta.optLong("origemNs"),meta.optInt("ms"))
+                        runOnUiThread{
+                            revision++
+                            recovering=false
+                            toast(if(ok.isEmpty())"Sem blocos recuperáveis ou espaço insuficiente" else "WAV recuperado: "+ok.joinToString{Lab.names[it]})
+                        }
+                    }
+                },enabled=!recovering){Text(if(recovering)"Recuperando…" else "Recuperar áudio em WAV")}
+            }
             play?.let{file->key(file.path){
                 if(file.extension=="mp4")AndroidView(factory={c->VideoView(c).apply{
                     setMediaController(MediaController(c))
@@ -257,9 +280,10 @@ class Main:ComponentActivity(){
                     TextButton({write(f,r)}){Text("Exportar")}
                 }
             }
-            if(r.state=="Conferir gravação"){
+            if(!old && r.state=="Conferir gravação"){
                 val full=r.title.startsWith("T")
                 val items=if(full)listOf("A tela está visível e o vídeo reproduz","Ouvi cada fala em sua faixa e as duas juntas","A outra pessoa me ouviu durante o teste","A sincronia parece correta e a rota foi mantida")
+                    else if(r.title.startsWith("A07"))listOf("Ouvi minha voz na faixa Microfone e a outra em Comunicação","Nos últimos 5 s, ouvi falas distintas no mesmo intervalo nas duas faixas","A outra pessoa me ouviu durante o teste")
                     else listOf("Conferi a reprodução de cada arquivo esperado")
                 val checked=remember{mutableStateListOf<Boolean>().apply{repeat(items.size){add(false)}}}
                 items.forEachIndexed{j,s->Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked[j],{checked[j]=it});Text(s)}}
@@ -272,7 +296,7 @@ class Main:ComponentActivity(){
             }
             Button({getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("TabCapture",r.report()));toast("Diagnóstico copiado")}){Text("Copiar diagnóstico")}
             OutlinedButton({write(null,r)}){Text("Exportar JSON")}
-            TextButton({remove=true}){Text("Excluir sessão",color=peach)}
+            TextButton({remove=true},enabled=!recovering){Text("Excluir sessão",color=peach)}
             Text(r.report(),fontSize=13.sp,color=muted)
         }
         if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Excluir toda a sessão?")},text={Text("Os arquivos locais e o relatório serão apagados.")},confirmButton={TextButton({play=null;back();Lab.io.execute{val d=r.dir(this);if(!d.exists()||d.deleteRecursively())Lab.dao(this).remove(r)}}){Text("Excluir")}},dismissButton={TextButton({remove=false}){Text("Cancelar")}})

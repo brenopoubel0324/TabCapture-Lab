@@ -8,13 +8,13 @@ import kotlin.math.*
 
 class SignalTest {
     private val required=listOf(0,1)
-    private fun track(vararg times:IntRange)=Track(shortArrayOf(),List(60){i->if(times.any{i in it})-24 else -100},-18,0,0)
+    private fun track(vararg times:IntRange)=Track(ShortArray(60*RATE){i->if(times.any{i/RATE in it})3000 else 0},List(60){i->if(times.any{i in it})-24 else -100},-18,0,0)
     private val local=track(10..19,30..39)
     private val remote=track(20..29,30..39)
     private fun result(a:Track=local,b:Track=remote,route:Boolean=true,cut:Boolean=false,dup:Boolean=false)=
         verdict(mapOf(0 to a,1 to b),required,true,true,cut,route,dup)
     @Test fun requiresReview(){assertEquals("Conferir gravação",result())}
-    @Test fun silence(){assertEquals(-100,level(ByteArray(256),256));assertEquals("Silenciado",result(track()))}
+    @Test fun silence(){assertEquals(-100,level(ByteArray(256),256));assertTrue(result(track()).startsWith("Silenciado"))}
     @Test fun missing(){assertTrue(verdict(mapOf(1 to remote),required,true,true,false,true,false).startsWith("Parcial"))}
     @Test fun cancelled(){assertTrue(result(cut=true).startsWith("Inconclusivo"))}
     @Test fun disconnected(){assertTrue(result(route=false).startsWith("Inconclusivo"))}

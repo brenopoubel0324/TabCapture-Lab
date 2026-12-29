@@ -4,6 +4,7 @@ import android.os.ParcelFileDescriptor;
 interface ILab {
     String probe() = 0;
     void begin(in ParcelFileDescriptor output, int channel, long deadlineNs, IMeter client) = 1;
-    void stop() = 2;
+    boolean stop() = 2;
+    void commitWindow(long startNs, long endNs) = 3;
     void destroy() = 16777114;
 }
