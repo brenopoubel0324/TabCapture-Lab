@@ -43,29 +43,75 @@ object Lab {
     fun available()=runCatching{Shizuku.pingBinder()}.getOrDefault(false)
     fun granted()=runCatching{available() && Shizuku.checkSelfPermission()==0}.getOrDefault(false)
 }
-class Bridge(c:Context,val lost:()->Unit):ServiceConnection {
-    val args=Shizuku.UserServiceArgs(ComponentName(c,ShellAudio::class.java))
-        .daemon(false).processNameSuffix("capture").version(BuildConfig.VERSION_CODE)
-    private val latch=CountDownLatch(1)
-    @Volatile private var connected:ILab?=null
-    @Volatile private var closed=false
-    override fun onServiceConnected(n:ComponentName,b:IBinder) {
-        if(closed)return
-        connected=ILab.Stub.asInterface(b)
-        runCatching{b.linkToDeath({if(!closed)lost()},0)}
-        latch.countDown()
+
+class Bridge(private val c:Context,private val note:(String)->Unit,private val lost:()->Unit) {
+    private var binding:Binding?=null
+    private val stage=Stage(note)
+    private inner class Binding(tag:String):ServiceConnection {
+        val args=Shizuku.UserServiceArgs(ComponentName(c,ShellAudio::class.java))
+            .daemon(false).processNameSuffix("capture").version(BuildConfig.VERSION_CODE).tag(tag)
+        val latch=CountDownLatch(1)
+        @Volatile var remote:ILab?=null
+        @Volatile var closed=false
+        @Volatile var dead=false
+        @Volatile var accepted=false
+        private val death=IBinder.DeathRecipient { disconnected() }
+        private fun disconnected(){
+            dead=true
+            latch.countDown()
+            if(accepted && !closed)lost()
+        }
+        override fun onServiceConnected(n:ComponentName,b:IBinder){
+            if(closed || dead)return
+            try{
+                b.linkToDeath(death,0)
+                if(!b.pingBinder())disconnected() else remote=ILab.Stub.asInterface(b)
+            }catch(_:RemoteException){disconnected()}
+            finally{latch.countDown()}
+        }
+        override fun onServiceDisconnected(n:ComponentName)=disconnected()
+        fun finish():Boolean {
+            closed=true
+            val done=runCatching{remote?.stop()==true}.onFailure{note(diagnostic("STOP",it))}.getOrDefault(false)
+            runCatching{remote?.asBinder()?.unlinkToDeath(death,0)}
+            runCatching{Shizuku.unbindUserService(args,this,true)}.onFailure{note(diagnostic("UNBIND",it))}
+            if(remote==null)runCatching{Shizuku.unbindUserService(args,this,false)}
+            return done
+        }
     }
-    override fun onServiceDisconnected(n:ComponentName){if(!closed)lost()}
-    fun open():ILab {
-        check(Shizuku.getUid()==2000){"UID"}
-        Shizuku.bindUserService(args,this)
-        check(latch.await(8,TimeUnit.SECONDS)){"Shizuku timeout"}
-        return checkNotNull(connected)
-    }
-    fun close():Boolean{
-        closed=true
-        val done=runCatching{connected?.stop()==true}.getOrDefault(false)
-        runCatching{Shizuku.unbindUserService(args,this,true)}
-        return done
+
+    fun open(info:JSONObject):ILab=probeWithRetry(attempt={tag->
+        stage.step("PROVIDER")
+        if(!Shizuku.pingBinder())throw BinderUnavailable()
+        stage.step("AUTHORIZATION")
+        if(Shizuku.checkSelfPermission()!=android.content.pm.PackageManager.PERMISSION_GRANTED)throw PermissionMissing()
+        stage.step("PROVIDER_UID")
+        val uid=Shizuku.getUid()
+        if(uid<0)throw BinderUnavailable()
+        if(uid!=2000)throw WrongProviderUid()
+        info.put("Shizuku",Shizuku.getVersion())
+        stage.step("BIND")
+        val next=Binding(tag)
+        binding=next
+        Shizuku.bindUserService(next.args,next)
+        stage.step("WAIT_BINDER")
+        if(!next.latch.await(8,TimeUnit.SECONDS))throw BindTimeout()
+        val service=next.remote?:throw BinderUnavailable()
+        if(next.dead || !service.asBinder().pingBinder())throw BinderUnavailable()
+        stage.step("PROBE")
+        val o=JSONObject(service.probe())
+        if(o.getInt("uid")!=2000)throw WrongProviderUid()
+        info.put("shell",o)
+        next.accepted=true
+        if(next.dead){next.accepted=false;throw BinderUnavailable()}
+        service
+    },report={i,e->
+        note("CONNECT:$i:"+stage.failure(e))
+        close()
+    },pause={Thread.sleep(400)})
+    fun close():Boolean {
+        val current=binding?:return true
+        binding=null
+        return current.finish()
     }
 }

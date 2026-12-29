@@ -67,7 +67,7 @@ class Session:Service(){
         val info=Lab.meta().put("sessão",id).put("formato","PCM 48 kHz mono 16 bits")
         val events=CopyOnWriteArrayList<String>()
         val gate=SourceGate(channels)
-        val bridge=Bridge(this){if(!finishing)reason="Shizuku desconectado"}
+        val bridge=Bridge(this,{events.add(it)}){if(!finishing)reason="Shizuku desconectado"}
         val meter=object:IMeter.Stub(){
             override fun report(channel:Int,db:Int,message:String){
                 gate.report(channel,message)
@@ -104,9 +104,7 @@ class Session:Service(){
             }
             val remote=if(channels.isEmpty())null else {
                 bound=true
-                bridge.open().also{
-                    info.put("shell",JSONObject(it.probe())).put("Shizuku",rikka.shizuku.Shizuku.getVersion())
-                }
+                bridge.open(info)
             }
             if(reason.isNotEmpty()){save("Inconclusivo • interrompido");return}
             val preparing=System.nanoTime()
@@ -170,7 +168,7 @@ class Session:Service(){
         }catch(_:CaptureNotReady){
             if(gate.error.isEmpty() && reason.isEmpty())issue="Inconclusivo • tempo de preparo esgotado"
         }catch(t:Throwable){
-            events.add("falha:"+t.javaClass.simpleName)
+            events.add(diagnostic("SESSION",t))
             issue=if(t is SecurityException)"Bloqueado" else "Erro interno • "+t.javaClass.simpleName
         }finally{
             finishing=true
@@ -227,8 +225,8 @@ class Session:Service(){
             val result=when{
                 issue.isNotEmpty()->issue
                 reason.isNotEmpty()->"Inconclusivo • interrompido"
-                events.any{it.contains("SecurityException")}->"Bloqueado"
-                events.any{it.contains("NoSuch")||it.contains("ClassNotFound")}->"Incompatível"
+                events.any{it.contains(":ERROR:") && it.contains("SecurityException")}->"Bloqueado"
+                events.any{it.contains(":ERROR:") && (it.contains("NoSuch")||it.contains("ClassNotFound"))}->"Incompatível"
                 events.any{it.contains("ERROR:NoSamples")}->"Inconclusivo • fonte sem amostras"
                 events.any{it.contains("READ:")}->"Inconclusivo • erro de leitura da fonte"
                 events.any{it.contains("ERROR:")}->"Erro interno • fonte"

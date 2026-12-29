@@ -95,20 +95,22 @@ class Main:ComponentActivity(){
             val t=test;val name=titleText
             Lab.busy.value=true
             Lab.io.execute{
-                val bridge=Bridge(this){}
+                val trace=java.util.concurrent.CopyOnWriteArrayList<String>()
+                val bridge=Bridge(this,{trace.add(it)}){}
                 val info=Lab.meta()
                 val result=try{
-                    if(!Lab.available())"Bloqueado • Shizuku inativo"
-                    else if(t==1)"Conectado"
-                    else if(Shizuku.getUid()!=2000)"Incompatível • use Shizuku via ADB"
+                    if(t==1) { if(Lab.available())"Conectado" else "Bloqueado • Shizuku inativo" }
                     else {
-                        val o=JSONObject(bridge.open().probe())
-                        info.put("shell",o).put("Shizuku",Shizuku.getVersion())
+                        bridge.open(info)
+                        val o=info.getJSONObject("shell")
                         if(t==3)if(o.getString("api")=="OK")"APIs localizadas" else "Incompatível"
-                        else if(o.keys().asSequence().any{o.get(it)==false})"Bloqueado • permissão ausente" else "Permissões presentes"
+                        else if(listOf("RECORD_AUDIO","CAPTURE_AUDIO_OUTPUT","CAPTURE_VOICE_COMMUNICATION_OUTPUT","MODIFY_AUDIO_ROUTING").any{!o.getBoolean(it)})"Bloqueado • permissão ausente" else "Permissões presentes"
                     }
-                }catch(e:Exception){"Erro interno • "+e.javaClass.simpleName}
+                }catch(_:WrongProviderUid){"Incompatível • use o provedor via ADB"}
+                catch(_:PermissionMissing){"Autorização do provedor ausente"}
+                catch(e:Exception){"Conexão inconclusiva • "+e.javaClass.simpleName}
                 finally{if(t!=1)bridge.close()}
+                info.put("conexão",org.json.JSONArray(trace))
                 Lab.dao(this).put(Run(System.currentTimeMillis(),name,result,info.toString()))
                 Lab.status.value=result;Lab.busy.value=false
             }

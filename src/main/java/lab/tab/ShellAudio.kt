@@ -19,7 +19,16 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
     private val jobs = mutableListOf<Thread>()
     private val context by lazy {
         check(Process.myUid()==2000)
-        base.createPackageContext("com.android.shell",0)
+        val pkg="com.android.shell"
+        check(base.packageManager.getPackageUid(pkg,0)==Process.myUid())
+        val shell=base.createPackageContext(pkg,0)
+        // createPackageContext can inherit the host process op package. Attribute
+        // only to the actual, verified shell identity of this UserService.
+        object:ContextWrapper(shell){
+            private val source=AttributionSource.Builder(Process.myUid()).setPackageName(pkg).build()
+            override fun getOpPackageName()=pkg
+            override fun getAttributionSource()=source
+        }
     }
     private fun authorize() {
         check(Binder.getCallingUid()==owner && Process.myUid()==2000)
@@ -32,7 +41,16 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
             for(p in listOf("RECORD_AUDIO","CAPTURE_AUDIO_OUTPUT","CAPTURE_VOICE_COMMUNICATION_OUTPUT","MODIFY_AUDIO_ROUTING")) {
                 o.put(p,context.checkPermission("android.permission.$p",Process.myPid(),Process.myUid())==android.content.pm.PackageManager.PERMISSION_GRANTED)
             }
-            o.put("api",runCatching { Loop(context).checkApi(); "OK" }.getOrElse { it.javaClass.simpleName })
+            val trace=Stage{}
+            val loop=Loop(context,trace)
+            o.put("api",runCatching {
+                loop.checkApi()
+                trace.step("PROBE_SINK")
+                o.put("sink",if(loop.builderSink()!=null)"context-builder" else "legacy")
+                "OK"
+            }.getOrElse {trace.failure(it)})
+            o.put("atribuiçãoShell",context.attributionSource.uid==Process.myUid() &&
+                context.attributionSource.packageName==context.opPackageName)
             return o.toString()
         } finally { Binder.restoreCallingIdentity(identity) }
     }
@@ -51,18 +69,27 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
         jobs += thread(name="source-$channel") {
             var loop:Loop?=null
             var rec:AudioRecord?=null
+            val trace=Stage{client.report(channel,-99,it)}
             try {
+                trace.step("OPEN_DESCRIPTOR")
                 BufferedOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(output)).use { file ->
+                    trace.step("AUDIO_PERMISSION")
                     if(context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
                         throw SecurityException("RECORD_AUDIO")
-                    val r=if(channel==0) AudioRecord.Builder().setContext(context)
-                        .setAudioSource(MediaRecorder.AudioSource.MIC).setAudioFormat(format())
-                        .setBufferSizeInBytes(maxOf(19200,2*AudioRecord.getMinBufferSize(RATE,16,2))).build()
-                        else Loop(context).also{loop=it}.open(channel==1)
+                    val r=if(channel==0) microphone(context,trace)
+                        else Loop(context,trace).also{loop=it}.open(channel==1)
                     rec=r
+                    trace.step("RECORD_STATE")
+                    val count=r.channelCount
+                    client.report(channel,-99,"FORMAT:${r.sampleRate}:$count:${r.audioFormat}:state=${r.state}")
+                    check(r.state==AudioRecord.STATE_INITIALIZED && count in 1..2 &&
+                        r.audioFormat==AudioFormat.ENCODING_PCM_16BIT && r.sampleRate==RATE)
+                    trace.step("RECORD_START")
                     r.startRecording()
+                    trace.step("RECORD_STARTED")
                     check(r.recordingState==AudioRecord.RECORDSTATE_RECORDING)
-                    val b=ByteArray(1920)
+                    val b=ByteArray(1920*count)
+                    trace.step("FIRST_READ")
                     var next=0L
                     var samples=0L
                     var lastRoute=-1
@@ -71,15 +98,17 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
                     var lastRead=System.nanoTime()
                     val data=DataOutputStream(file)
                     while(running.get() && System.nanoTime()<minOf(deadlineNs,windowEnd)){
-                        val n=r.read(b,0,b.size,AudioRecord.READ_NON_BLOCKING)
-                        if(n==0){
+                        val bytes=r.read(b,0,b.size,AudioRecord.READ_NON_BLOCKING)
+                        if(bytes==0){
                             if(System.nanoTime()-lastRead>2_000_000_000L){
                                 client.report(channel,-99,"ERROR:NoSamples");break
                             }
                             Thread.sleep(5)
                             continue
                         }
-                        if(n<0){client.report(channel,-99,"READ:$n");break}
+                        if(bytes<0){client.report(channel,-99,"READ:$bytes:${trace.name}");break}
+                        val n=monoInPlace(b,bytes,count)
+                        if(samples==0L)trace.step("STREAM")
                         val now=System.nanoTime()
                         lastRead=now
                         val hasTime=runCatching {
@@ -108,11 +137,8 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
                         }
                     }
                 }
-            } catch(e:SecurityException) {
-                runCatching {client.report(channel,-99,"ERROR:SecurityException")}
             } catch(t:Throwable) {
-                val e=t.cause?:t
-                runCatching {client.report(channel,-99,"ERROR:${e.javaClass.simpleName}")}
+                runCatching {client.report(channel,-99,"ERROR:"+trace.failure(t))}
             } finally {
                 runCatching { rec?.release() }
                 loop?.close()
@@ -134,11 +160,32 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
     }
     override fun destroy(){ running.set(false); exitProcess(0) }
 }
-private fun format()=AudioFormat.Builder().setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+private fun format(mask:Int)=AudioFormat.Builder().setSampleRate(RATE).setChannelMask(mask)
     .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
 
+private fun recordBuilder(ctx:Context,mask:Int,trace:Stage):AudioRecord.Builder {
+    val min=AudioRecord.getMinBufferSize(RATE,mask,AudioFormat.ENCODING_PCM_16BIT)
+    val buffer=maxOf(if(mask==AudioFormat.CHANNEL_IN_MONO)19200 else 38400,min*2)
+    trace.step("BUFFER_${min}_$buffer")
+    return AudioRecord.Builder().setContext(ctx).setBufferSizeInBytes(buffer)
+}
+
+@android.annotation.SuppressLint("MissingPermission") // ShellAudio checks RECORD_AUDIO before this call.
+private fun microphone(ctx:Context,trace:Stage):AudioRecord {
+    fun build(mask:Int):AudioRecord {
+        val builder=recordBuilder(ctx,mask,trace).setAudioSource(MediaRecorder.AudioSource.MIC)
+            .setAudioFormat(format(mask))
+        trace.step(if(mask==AudioFormat.CHANNEL_IN_MONO)"MIC_BUILD_MONO" else "MIC_BUILD_STEREO")
+        return builder.build()
+    }
+    trace.step("MIC_CONFIG")
+    return negotiateMic(trace){stereo->
+        build(if(stereo)AudioFormat.CHANNEL_IN_STEREO else AudioFormat.CHANNEL_IN_MONO)
+    }
+}
+
 // Android audio-policy path also used by scrcpy. Restrict each mix to ONE usage.
-private class Loop(val ctx:Context) {
+private class Loop(val ctx:Context,val trace:Stage) {
     private fun type(s:String)=Class.forName("android.media.audiopolicy.$s")
     private val rule by lazy {type("AudioMixingRule")}
     private val mix by lazy {type("AudioMix")}
@@ -146,31 +193,61 @@ private class Loop(val ctx:Context) {
     private val rb by lazy {type("AudioMixingRule\$Builder")}
     private var active:Any?=null
     private fun registration(name:String)=AudioManager::class.java.getDeclaredMethod(name,policy).apply{ isAccessible=true }
+    fun builderSink()=try {
+        policy.getMethod("createAudioRecordSink",mix,AudioRecord.Builder::class.java)
+    }catch(_:NoSuchMethodException){null}
     fun checkApi(){
+        trace.step("PROBE_RULE")
+        rb.getMethod("addMixRule",Int::class.javaPrimitiveType,Any::class.java)
         rb.getMethod("voiceCommunicationCaptureAllowed",Boolean::class.javaPrimitiveType)
+        trace.step("PROBE_MIX")
+        type("AudioMix\$Builder").getConstructor(rule)
         mix.getField("ROUTE_FLAG_LOOP_BACK_RENDER")
+        trace.step("PROBE_POLICY")
+        type("AudioPolicy\$Builder").getConstructor(Context::class.java)
         policy.getMethod("createAudioRecordSink",mix)
         registration("registerAudioPolicyStatic")
         registration("unregisterAudioPolicyAsyncStatic")
     }
     fun open(voice:Boolean):AudioRecord {
+        trace.step("RULE_CONFIG")
         val builder=rb.getConstructor().newInstance()
         if(voice) rb.getMethod("voiceCommunicationCaptureAllowed",Boolean::class.javaPrimitiveType).invoke(builder,true)
         val attrs=AudioAttributes.Builder().setUsage(if(voice) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA).build()
         rb.getMethod("addMixRule",Int::class.javaPrimitiveType,Any::class.java)
             .invoke(builder,rule.getField("RULE_MATCH_ATTRIBUTE_USAGE").getInt(null),attrs)
+        trace.step("RULE_BUILD")
+        val built=rb.getMethod("build").invoke(builder)
+        trace.step("MIX_CONFIG")
         val mb=type("AudioMix\$Builder")
-        val maker=mb.getConstructor(rule).newInstance(rb.getMethod("build").invoke(builder))
-        mb.getMethod("setFormat",AudioFormat::class.java).invoke(maker,format())
+        val maker=mb.getConstructor(rule).newInstance(built)
+        mb.getMethod("setFormat",AudioFormat::class.java).invoke(maker,format(AudioFormat.CHANNEL_OUT_STEREO))
         mb.getMethod("setRouteFlags",Int::class.javaPrimitiveType).invoke(maker,mix.getField("ROUTE_FLAG_LOOP_BACK_RENDER").getInt(null))
+        trace.step("MIX_BUILD")
         val m=mb.getMethod("build").invoke(maker)
+        trace.step("POLICY_CONFIG")
         val pb=type("AudioPolicy\$Builder")
         val p=pb.getConstructor(Context::class.java).newInstance(ctx)
         pb.getMethod("addMix",mix).invoke(p,m)
+        trace.step("POLICY_BUILD")
         val ap=pb.getMethod("build").invoke(p)
-        check(registration("registerAudioPolicyStatic").invoke(null,ap)==0)
+        trace.step("POLICY_REGISTER")
+        val rc=registration("registerAudioPolicyStatic").invoke(null,ap) as Int
+        trace.step("POLICY_RESULT_$rc")
+        check(rc==0)
         active=ap
-        return policy.getMethod("createAudioRecordSink",mix).invoke(ap,m) as AudioRecord
+        trace.step("SINK_LOOKUP")
+        val method=builderSink()
+        val sink=if(method!=null){
+            trace.step("SINK_CONFIG")
+            val recorder=recordBuilder(ctx,AudioFormat.CHANNEL_IN_STEREO,trace)
+            trace.step("SINK_BUILD_CONTEXT")
+            method.invoke(ap,m,recorder)
+        }else{
+            trace.step("SINK_BUILD_LEGACY")
+            policy.getMethod("createAudioRecordSink",mix).invoke(ap,m)
+        }
+        return checkNotNull(sink as? AudioRecord)
     }
     fun close(){active?.let{runCatching{registration("unregisterAudioPolicyAsyncStatic").invoke(null,it)}}}
 }

@@ -1,4 +1,6 @@
-# TabCapture Lab 0.1.1
+# TabCapture Lab 0.1.2 • teste privado
+
+[Roteiro da candidata 0.1.2](docs/reteste-0.1.2.md). A release pública vinculada abaixo é a versão anterior.
 
 Experimento local para o Galaxy Tab S10+ com Android 17. Pacote `lab.tab.capture`, Android 14 ou superior. A compatibilidade do áudio de chamadas depende do sistema, do firmware e do aplicativo. O teste não usa root nem um PC. Use uma reunião de ensaio com autorização de todos e de acordo com as regras da organização.
 
