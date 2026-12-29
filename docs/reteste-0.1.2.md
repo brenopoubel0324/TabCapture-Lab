@@ -1,5 +1,7 @@
 # TabCapture Lab 0.1.2 • reteste privado
 
+> Roteiro histórico. Para a versão de teste atual, use o [roteiro da 0.1.3](reteste-0.1.3.md).
+
 A revisão de teste usa o pacote lab.tab.capture, código 3. O APK de referência é o 0.1.1, código 2. Confira assinatura e SHA-256 antes da atualização no mesmo perfil. Preserve a instalação, os dados e o histórico. Pare se o Android rejeitar a assinatura. O link de release e os comandos de download da versão anterior destinam-se apenas à 0.1.1.
 
 ## Primeira rodada, sem chamada

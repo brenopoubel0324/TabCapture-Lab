@@ -1,6 +1,8 @@
 # Tarefa para o agente local • TabCapture Lab 0.1.1
 
-Instale o APK assinado da release 0.1.1 via ADB no Galaxy Tab S10+ do usuário e valide a captura local de tela e das duas vozes no Teams e no Meet. Use o computador para instalação e diagnóstico. A gravação deve ocorrer no Tab, sem root, espelhamento no computador ou compartilhamento da tela com a reunião. Leia também o [guia de uso e o roteiro de 60 segundos](../README.md#primeira-rodada).
+> Roteiro histórico. Para a versão de teste atual, use o [roteiro da 0.1.3](reteste-0.1.3.md).
+
+Instale o APK assinado da release 0.1.1 via ADB no Galaxy Tab S10+ do usuário e valide a captura local de tela e das duas vozes no Teams e no Meet. Use o computador para instalação e diagnóstico. A gravação deve ocorrer no Tab, sem root, espelhamento no computador ou compartilhamento da tela com a reunião. Leia também o [guia de uso e o roteiro de 60 segundos](guia.md#primeira-rodada).
 
 ## Download
 

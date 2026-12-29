@@ -1,8 +1,8 @@
-# TabCapture Lab 0.1.3 • reteste privado no Galaxy Tab S10+
+# TabCapture Lab 0.1.3 • reteste no Galaxy Tab S10+
 
-## Atualização pelo agente local
+## Atualização via ADB
 
-Use os arquivos privados da 0.1.3. Não use o instalador nem o link público da 0.1.1. O pacote continua sendo lab.tab.capture e o código da versão é 4. Com um único Tab autorizado, no mesmo perfil Android, confira o arquivo e a assinatura antes de instalar. Interrompa se qualquer verificação falhar.
+Baixe o APK e o arquivo de verificação na [prévia 0.1.3](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.3). O pacote continua sendo lab.tab.capture e o código da versão é 4. Com um único Tab autorizado, no mesmo perfil Android, confira o arquivo e a assinatura antes de instalar. Interrompa se qualquer verificação falhar.
 
 ```bash
 set -euo pipefail
@@ -19,7 +19,7 @@ adb install -r TabCapture-Lab-0.1.3.apk
 adb shell dumpsys package lab.tab.capture | grep -E 'versionCode=|versionName='
 ```
 
-Confirme 0.1.3 e o histórico. Inicie o provedor Shizuku via ADB, sem root. Deixe a pessoa operando o Tab confirmar permissões e consentimento. Repita as rodadas em Bluetooth e alto-falante separadamente. Anote a saída efetiva de mídia e a rota da chamada, que podem diferir.
+Confirme 0.1.3 e o histórico. Se o provedor compatível com Shizuku estiver parado, inicie-o via ADB, sem root. Deixe a pessoa operando o Tab confirmar permissões e consentimento. Repita as rodadas em Bluetooth e alto-falante separadamente. Anote a saída efetiva de mídia e a rota da chamada, que podem diferir.
 
 ## Controles sem chamada
 
