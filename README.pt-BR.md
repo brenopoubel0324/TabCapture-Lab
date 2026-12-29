@@ -2,7 +2,9 @@
 
 [![Android 14+](https://img.shields.io/badge/Android-14%2B-102431?labelColor=18554f)](build.gradle) [![0.1.3](https://img.shields.io/badge/Pr%C3%A9via-0.1.3-51e4be?labelColor=102431)](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.3)
 
-[English](README.md) · [Baixar a versão 0.1.3](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.3) · [Roteiro de testes](docs/reteste-0.1.3.md)
+[English](README.md) · [Baixar a prévia 0.1.3](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.3) · [Roteiro de testes](docs/reteste-0.1.3.md)
+
+> **Vai testar o app?** Escolha a **0.1.3** acima. O link **Latest** do GitHub ainda leva à 0.1.1 porque a 0.1.3 é uma prévia.
 
 **Um tablet Android consegue gravar as duas vozes de uma chamada junto com a tela?** O TabCapture Lab permite testar microfone, mídia, áudio de comunicação e tela separadamente antes de combinar as fontes.
 
@@ -11,6 +13,8 @@ No Galaxy Tab S10+ com Android 17, o microfone, o tom de referência e a gravaç
 ## Resultados no Galaxy Tab S10+
 
 Versão 0.1.3 · Android 17 · alto-falante selecionado · fora de chamada
+
+Usamos o **Shevery** como serviço compatível com Shizuku. O app indicou API Shizuku 14 e UID 2000 do shell. Na interface, essa conexão aparece como **Shizuku**.
 
 | Teste | Resultado observado |
 | --- | --- |

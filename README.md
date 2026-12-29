@@ -2,7 +2,9 @@
 
 [![Android 14+](https://img.shields.io/badge/Android-14%2B-102431?labelColor=18554f)](build.gradle) [![0.1.3](https://img.shields.io/badge/Preview-0.1.3-51e4be?labelColor=102431)](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.3)
 
-[Português (Brasil)](README.pt-BR.md) · [Download 0.1.3](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.3) · [Test guide (PT-BR)](docs/reteste-0.1.3.md)
+[Português (Brasil)](README.pt-BR.md) · [Download preview 0.1.3](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.3) · [Test guide (PT-BR)](docs/reteste-0.1.3.md)
+
+> **Testing the current build?** Choose **0.1.3** above. GitHub’s **Latest** link still leads to 0.1.1 because 0.1.3 is a pre-release.
 
 **Can an Android tablet record both sides of a call while capturing the screen?** TabCapture Lab lets you test the microphone, media playback, call audio and screen separately before you try them together.
 
@@ -11,6 +13,8 @@ On a Galaxy Tab S10+ running Android 17, the microphone, reference tone and scre
 ## Results on the Galaxy Tab S10+
 
 Version 0.1.3 · Android 17 · speaker selected · no call in progress
+
+We used **Shevery** as the Shizuku-compatible service. The app reported Shizuku API 14 and shell UID 2000. The interface labels this connection **Shizuku**.
 
 | Test | What happened |
 | --- | --- |

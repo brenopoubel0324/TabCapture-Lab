@@ -4,10 +4,12 @@
 
 ## Como preparar o Tab
 
-1. Instale o [Shizuku oficial](https://shizuku.rikka.app/download/) e o APK assinado do TabCapture Lab. Se o Android pedir, autorize a instalação somente para a fonte usada e retire a autorização em seguida. Não desative proteções corporativas.
+No Galaxy Tab S10+ com Android 17, usamos o **Shevery** em modo shell (UID 2000, API Shizuku 14). Se esse serviço já funciona, mantenha-o e pule para a etapa 4 depois de instalar o APK. As etapas 2 e 3 descrevem a configuração do Shizuku oficial.
+
+1. Instale o APK assinado do TabCapture Lab e, se precisar de um provedor, o [Shizuku oficial](https://shizuku.rikka.app/download/). Se o Android pedir, autorize a instalação somente para a fonte usada e retire a autorização em seguida. Não desative proteções corporativas.
 2. Se o Shizuku já está rodando por ADB, pule o pareamento. Caso contrário, conecte-se a uma rede Wi-Fi de confiança. Nas configurações da Samsung, abra Sobre o tablet → Informações do software e toque sete vezes em Número da compilação para ativar Opções do desenvolvedor.
 3. Nas Opções do desenvolvedor, ative Depuração sem fio. No Shizuku, use Pareamento. Escolha Parear dispositivo com código na Depuração sem fio e informe o código na notificação do Shizuku. Volte ao Shizuku e toque em Iniciar. Consulte o [guia do projeto](https://shizuku.rikka.app/guide/setup/) se os nomes mudarem. Pode ser preciso iniciá-lo de novo após reiniciar o Tab.
-4. Abra o TabCapture Lab. Em Individual, toque em A01, depois A02 e autorize o Shizuku apenas para o app que acabou de instalar. Execute A03. Procure os detalhes em Histórico. O UID esperado é 2000. Repita A02 após A03. A verificação de permissões e dos métodos principais é preliminar.
+4. Abra o TabCapture Lab. Em Individual, toque em A01, depois A02 e autorize o acesso no gerenciador do serviço apenas para o app que acabou de instalar. Execute A03. Procure os detalhes em Histórico. O UID esperado é 2000. Repita A02 após A03. A verificação de permissões e dos métodos principais é preliminar.
 5. Tenha pelo menos 200 MB livres por teste completo. Use o mesmo perfil Android para os apps. Silencie notificações de terceiros e retire conteúdo privado da tela. Deixe as notificações do TabCapture ativas para acompanhar os passos e parar. Se a política do dispositivo bloquear a operação, registre o erro e interrompa o teste.
 
 ## Primeira rodada
@@ -40,7 +42,7 @@ Se o teste falhar ou ficar inconclusivo com amostras disponíveis, abra a sessã
 
 Use Copiar diagnóstico ou Exportar JSON para devolver o resultado, inclusive falhas. Canais 0, 1 e 2 indicam microfone, comunicação e mídia. Os códigos de rota são tipos de AudioDeviceInfo do Android. Em geral 2 indica alto-falante, 7 Bluetooth SCO e 26 BLE headset. READY registra o dispositivo de entrada de cada gravador, que pode ser uma fonte virtual. A rota de comunicação é registrada à parte. O relatório inclui modelo, firmware e horários, sem amostras, nomes, imagens ou número de série. Revise antes de compartilhar.
 
-Os arquivos ficam no espaço privado do app. Exportar abre o seletor do Android. Se desejar manter tudo local, escolha armazenamento interno. Excluir sessão não apaga cópias já exportadas. Ao terminar, revogue a autorização no Shizuku, pare o serviço do Shizuku se não o utilizar e desligue a depuração sem fio.
+Os arquivos ficam no espaço privado do app. Exportar abre o seletor do Android. Se desejar manter tudo local, escolha armazenamento interno. Excluir sessão não apaga cópias já exportadas. Ao terminar, desfaça apenas as autorizações e os ajustes temporários do teste. Preserve serviços usados por outros aplicativos.
 
 ## Sessões antigas
 

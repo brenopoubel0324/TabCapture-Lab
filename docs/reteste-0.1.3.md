@@ -2,24 +2,45 @@
 
 ## Atualização via ADB
 
-Baixe o APK e o arquivo de verificação na [prévia 0.1.3](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.3). O pacote continua sendo lab.tab.capture e o código da versão é 4. Com um único Tab autorizado, no mesmo perfil Android, confira o arquivo e a assinatura antes de instalar. Interrompa se qualquer verificação falhar.
+Baixe o APK e o arquivo de verificação na [prévia 0.1.3](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.3). O pacote continua sendo lab.tab.capture e o código da versão é 4.
+
+Este exemplo em Bash atualiza uma instalação existente no perfil pessoal principal do SM-X820. Para a primeira instalação, use o [guia de uso](guia.md). Salve o bloco em `atualizar.sh` e execute `bash atualizar.sh` na pasta dos dois arquivos baixados, com Platform Tools, apksigner e sha256sum disponíveis.
+
+Escolha o serial exato na lista de dispositivos autorizados. Confira o aparelho e os perfis antes de confirmar. A atualização pode mudar o código compartilhado do pacote em outros perfis. Se houver outra cópia ou dúvida sobre o destino, interrompa com Ctrl+C. Se o Android não identificar o perfil principal ou se a verificação falhar, pare sem presumir o usuário 0. Não desinstale nem limpe os dados.
 
 ```bash
 set -euo pipefail
 apk=TabCapture-Lab-0.1.3.apk
 sha256sum -c TabCapture-Lab-0.1.3.sha256
 apksigner verify --print-certs "$apk" | grep -F 'certificate SHA-256 digest: edfc61e0e20e29d0ea8c7396b596a8045b38e058274ab615908dd22e3d56deb2'
-adb shell getprop ro.product.model
+adb devices -l
+read -r -p 'Serial do Tab autorizado: ' serial
+[[ -n "$serial" ]] || exit 1
+tab() { adb -s "$serial" "$@"; }
+verify_target() {
+  [[ "$(tab get-state)" == device ]] || exit 1
+  [[ "$(tab shell getprop ro.product.model)" == SM-X820 ]] || exit 1
+  [[ "$(tab shell cmd user get-main-user)" == "$profile" ]] || exit 1
+  [[ "$(tab shell am get-current-user)" == "$profile" ]] || exit 1
+}
+profile=$(tab shell cmd user get-main-user)
+[[ "$profile" =~ ^[0-9]+$ ]] || exit 1
+verify_target
+tab shell pm list users
+tab shell dumpsys package lab.tab.capture | grep -E 'User [0-9]+:.*installed='
+tab shell pm path --user "$profile" lab.tab.capture | grep '^package:'
+printf 'Tab SM-X820 · perfil principal ativo %s\n' "$profile"
+read -r -p 'Confirme o ID do perfil pessoal para atualizar: ' confirmed
+[[ "$confirmed" == "$profile" ]] || exit 1
+verify_target
+tab install --user "$profile" -r "$apk"
+tab shell pm path --user "$profile" lab.tab.capture | grep '^package:'
+tab shell dumpsys package lab.tab.capture | grep -E 'versionCode=|versionName='
 ```
 
-Depois de confirmar o Tab correto, atualize sem desinstalar, sem limpar dados e sem forçar downgrade.
+Referências do Android sobre [seleção do dispositivo](https://developer.android.com/tools/adb) e [instalação por usuário](https://source.android.com/docs/devices/admin/multi-user-testing).
 
-```bash
-adb install -r TabCapture-Lab-0.1.3.apk
-adb shell dumpsys package lab.tab.capture | grep -E 'versionCode=|versionName='
-```
-
-Confirme 0.1.3 e o histórico. Se o provedor compatível com Shizuku estiver parado, inicie-o via ADB, sem root. Deixe a pessoa operando o Tab confirmar permissões e consentimento. Repita as rodadas em Bluetooth e alto-falante separadamente. Anote a saída efetiva de mídia e a rota da chamada, que podem diferir.
+Confirme versionCode 4, versionName 0.1.3 e a presença do histórico. O ensaio no Tab usou Shevery em modo shell (UID 2000, API Shizuku 14). Se o provedor compatível com Shizuku estiver parado, inicie-o via ADB, sem root. Deixe a pessoa operando o Tab confirmar permissões e consentimento. Repita as rodadas em Bluetooth e alto-falante separadamente. Anote a saída efetiva de mídia e a rota da chamada, que podem diferir.
 
 ## Controles sem chamada
 
@@ -30,6 +51,6 @@ Confirme 0.1.3 e o histórico. Se o provedor compatível com Shizuku estiver par
 
 ## Chamada de ensaio
 
-Após os controles, com todos de acordo, rode A06 com a outra pessoa falando e A07 com 5 s de fala local, 5 s remota e 5 s de fala conjunta. Confirme que o outro lado continua ouvindo você e escute cada faixa. Pare se a comunicação for interrompida. Execute T01 a T04 conforme o README, em Teams e Meet, com Bluetooth e alto-falante em sessões separadas. Autorize a gravação local da tela no Android sem usar Apresentar na chamada. Confira o vídeo e a sincronia. Registre vazamento acústico como dúvida, especialmente no alto-falante.
+Após os controles, com todos de acordo, rode A06 com a outra pessoa falando e A07 com 5 s de fala local, 5 s remota e 5 s de fala conjunta. Confirme que o outro lado continua ouvindo você e escute cada faixa. Pare se a comunicação for interrompida. Execute T01 a T04 conforme o [roteiro de 60 segundos](guia.md#primeira-rodada), em Teams e Meet, com Bluetooth e alto-falante em sessões separadas. Autorize a gravação local da tela no Android sem usar Apresentar na chamada. Confira o vídeo e a sincronia. Registre vazamento acústico como dúvida, especialmente no alto-falante.
 
 Mantenha gravações e diagnósticos privados. Não publique arquivos de teste.
