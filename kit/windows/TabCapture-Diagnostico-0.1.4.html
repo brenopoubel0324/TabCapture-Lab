@@ -1,0 +1,149 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'">
+<title>TabCapture Lab · Diagnóstico local</title>
+<style>
+body{font:16px/1.55 system-ui;background:#eef3f6;color:#152f40;margin:0}main{max-width:850px;margin:auto;padding:5vw}header,article{background:white;padding:24px;border-radius:18px;margin:14px 0}header{background:#10354a;color:white}small{color:#91ebd1;font-weight:bold;letter-spacing:2px}h1,h2{margin:8px 0;line-height:1.2}h2{font-size:20px}button,label{display:inline-block;font:inherit;font-weight:600;border:0;border-radius:9px;padding:10px 15px;cursor:pointer;background:#99eed7;color:#12384b;margin:4px}button{background:#dce9ef}input{position:absolute;width:1px;opacity:0}label:focus-within{outline:3px solid orange}article{border-left:5px solid #37759c;overflow-wrap:anywhere}article.warn{border-color:#cb7117}li{margin:6px 0}p{max-width:75ch}#status{font-weight:600}footer{font-size:14px;color:#425965}
+</style>
+<main><header><small>TABCAPTURE LAB · 0.1.4</small><h1>Diagnóstico de captura</h1>
+<p>No histórico do app, use “Exportar JSON”. Selecione um ou mais relatórios da mesma rodada. A análise fica nesta página e não envia arquivos.</p>
+<label>Selecionar JSON<input id="files" type="file" multiple accept=".json,application/json"></label>
+<button id="demo">Exemplo simulado</button><button id="clear">Limpar</button></header>
+<p id="status" aria-live="polite">Comece com A04 e A05 fora de chamada. Separe as rodadas por saída de áudio.</p><section id="results"></section>
+<footer>Em A07, a fala conjunta vai de 10 a 15 s. Em T01–T04, de 30 a 40 s. Atividade simultânea pode incluir eco. Confirme cada voz ouvindo as faixas e pergunte se o outro participante continuou ouvindo você.</footer></main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), names=['Microfone','Comunicação','Mídia'];
+const array=v=>Array.isArray(v)?v:[];
+const tri=v=>v===true?'sim':v===false?'não':'desconhecido';
+const dbValue=n=>Number.isFinite(n)&&n>=-160&&n<=0;
+const grants=['RECORD_AUDIO','CAPTURE_AUDIO_OUTPUT','CAPTURE_VOICE_COMMUNICATION_OUTPUT','MODIFY_AUDIO_ROUTING','BYPASS_CONCURRENT_RECORD_AUDIO_RESTRICTION'];
+function classify(track,from=0,to=null){
+ if(!track || track.medidosMs===0)return 'sem medição';
+ const bins=array(track.rmsDbPorSegundo).slice(from,to??undefined);
+ if(to!==null && (bins.length!==to-from || !bins.every(dbValue)))return 'sem medição';
+ const valid=bins.filter(dbValue);
+ const peak=to===null && dbValue(track.picoDb)?track.picoDb:null;
+ if(valid.length && valid.every(n=>n<=-100) && (peak===null||peak<=-100))return 'silêncio digital aparente';
+ if(['sinal útil','silêncio digital','nível baixo','atividade breve','sem medição'].includes(track.sinal))return track.sinal;
+ if(!valid.length || valid.length!==bins.length)return 'sem medição';
+ if(valid.some(n=>n> -58))return 'sinal útil';
+ return 'nível baixo';
+}
+function analyze(x){
+ if(typeof x?.teste!=='string'||(x.versão!=null&&!['0.1.3','0.1.4'].includes(x.versão)))throw Error();
+ const id=x.teste.split(' ')[0];
+ if(!/^(A0[1-8]|T0[1-4])$/.test(id))throw Error();
+ const ev=array(x.eventos).filter(v=>typeof v==='string');
+ const full=id.startsWith('T'), dual=full||id==='A07', lines=[];
+ let warn=false;
+ const alert=s=>{warn=true;lines.push(s)};
+ const result=typeof x.resultado==='string'?x.resultado:'Resultado não informado';
+ if(!x.versão)alert("Versão ausente. Interpretação parcial.");
+ if(!x.resultado || /inconclusivo|bloqueado|parcial|erro|silenciado|incompatível|falha|ausente/i.test(result))warn=true;
+ if(x.interrupção)alert('Sessão interrompida. Repita antes de tirar conclusões.');
+ if(x.escritaFinalizada===false)alert('Escrita incompleta. Preserve a sessão para recuperação.');
+ if(x.shell || id==='A02'){
+  const s=x.shell||{};
+  if(s.uid!==2000)alert('UID 2000 do serviço sem confirmação.');
+  else lines.push('UID do serviço · 2000');
+  for(const key of grants){
+   const optional=key.startsWith('BYPASS');
+   const msg=key+' · '+tri(s[key]);
+   if(id==='A02'&&!optional&&s[key]!==true)alert(msg);else lines.push(msg);
+  }
+  lines.push('AppOps RECORD_AUDIO · '+(s.appOpMicrofone??'desconhecido')+'. BYPASS isolado não decide concorrência.');
+ }
+ if(id==='A03')lines.push('Métodos disponíveis não comprovam a captura.');
+ if(id==='A05'){
+  if(!ev.includes('TONE:ADVANCING'))alert('Reprodução do tom sem confirmação.');
+  if(x.referência440?.confere===true)lines.push('Padrão de 440 Hz detectado. Isso testa apenas mídia.');
+  else alert('Padrão de 440 Hz ausente ou sem medição.');
+ }
+ for(const ch of dual?[0,1]:({A04:[0],A05:[2],A06:[1]}[id]||[])){
+  const msgs=ev.filter(m=>m.startsWith(ch+':')).map(m=>m.slice(2)), name=names[ch];
+  const step=msgs.filter(m=>m.startsWith('STEP:')).pop()?.slice(5)||'sem etapa';
+  const fmt=msgs.find(m=>m.startsWith('FORMAT:'))?.split(':');
+  const started=x['iniciou'+ch]??(msgs.includes('STEP:RECORD_STARTED')?true:null);
+  const ready=x['amostras'+ch]??(msgs.some(m=>m.startsWith('READY:'))?true:null);
+  const input=x['entrada'+ch];
+  const types=array(input?.tiposAndroid).map(n=>Number.isInteger(n)&&n>0?n:'desconhecida');
+  lines.push(name+' · início '+tri(started)+' · amostras '+tri(ready)+' · '+(fmt?fmt[1]+' Hz, '+fmt[2]+' canal(is)':'formato não informado'));
+  lines.push((ch===0?'Entrada do microfone':'Mix virtual')+' · tipo Android '+(types.join(' → ')||'desconhecido'));
+  for(const m of msgs)if(m.startsWith('STEP:BUFFER_DEFAULT_')||m.startsWith('STEP:BUFFER_ACTUAL_')||m.startsWith('RETRY:'))lines.push(name+' · '+m.slice(0,90));
+  if(ch!==0&&(x.políticaRegistrada===false||msgs.some(m=>m.startsWith('STEP:POLICY_RESULT_')&&m!=='STEP:POLICY_RESULT_0')||
+   (x.políticaRegistrada!==true&&!msgs.includes('STEP:POLICY_RESULT_0'))))alert(name+' · Registro da política sem confirmação.');
+  const err=msgs.find(m=>/^(ERROR|READ):/.test(m));
+  if(err||ready!==true||started===false){
+   const cause=err?.includes('SecurityException')?'recusa de acesso':err?.includes('NoSamples')?'tempo esgotado sem amostras':err?.startsWith('READ:')?'falha de leitura':err?'erro na fonte':started===false?'início sem confirmação':'amostras sem confirmação';
+   alert(name+' · '+cause+' · última etapa '+step+'.');
+  }
+  if(input?.silenciamento===true||msgs.includes('SILENCED:true')||array(x.silenciadasPeloSistema).includes(ch))alert(name+' · Android indicou silenciamento em algum momento.');
+  else if(input?.silenciamento!==false&&(!msgs.includes('SILENCED:false')||msgs.includes('SILENCED:unknown')))lines.push(name+' · Estado de silenciamento desconhecido.');
+  const t=x[name], signal=classify(t);
+  if(t?.lacunasMs>1500)alert(name+' · Mais de 1,5 s de lacunas.');
+  if(signal==='sinal útil')lines.push(name+' · sinal útil medido.');
+  else alert(name+' · '+signal+'.');
+  if(Number.isFinite(t?.medidosMs)?t.medidosMs<(full?58500:13500):array(t?.rmsDbPorSegundo).length<(full?60:15))alert(name+' · Medição incompleta.');
+ }
+ if(dual){
+  const width=full?10:5;
+  for(const [i,phase] of ['local','remota','conjunta'].entries()){
+   const from=(full?10:0)+width*i;
+   const row=array(x.janelas).find(w=>w?.fase===phase&&w.deS===from&&w.atéS===from+width);
+   const levels=names.slice(0,2).map((key,j)=>{
+    const field=row?.[key];
+    const level=field?classify(field):classify(x[key],from,from+width);
+    const expected=i===2||i===j;
+    if(level==='sem medição'||(expected&&level!=='sinal útil')||(field&&field.medidosMs<width*1000-1500))warn=true;
+    if(!expected&&level==='sinal útil')alert(phase+' · atividade na outra faixa. Verifique vazamento ou eco.');
+    return key+' '+level;
+   });
+   lines.push(phase+' ('+from+'–'+(from+width)+' s) · '+levels.join(' / '));
+   if(row?.possívelEcoOuDuplicação===true||row?.trechosSimilaresMs>=500)alert(phase+' · possível eco ou duplicação.');
+  }
+  if(Number.isFinite(x.sobreposiçãoMs))lines.push('Atividade conjunta · '+x.sobreposiçãoMs+' ms.');
+  if(!Number.isFinite(x.sobreposiçãoMs)||x.sobreposiçãoMs<1000)alert('Sobreposição inferior a 1 s ou sem medição.');
+  if(x.trechosSimilaresMs>=500)alert('Possível eco ou duplicação entre faixas.');
+ }
+ if(dual||id==='A06'){
+  const requested=x.rotaSolicitada??(full?(id==='T01'||id==='T03'?'Bluetooth':'alto-falante'):'desconhecida');
+  const observed=array(x.saídasComunicação).filter(s=>typeof s==='string');
+  lines.push('Saída esperada · '+requested+' / comunicação · '+(observed.join(' → ')||'desconhecida'));
+  if(x.rotaCompatível===false||full&&(!observed.length||x.rotaCompatível!==true))alert('Rota de áudio divergente ou sem confirmação.');
+ }
+ const checks=x.confirmações||{};
+ if(checks.escutaLocal===false)alert('Falha na escuta local.');
+ if(dual||id==='A04')lines.push('Escuta local confirmada · '+tri(checks.escutaLocal));
+ if(dual||id==='A06'){
+  lines.push('Escuta remota confirmada · '+tri(checks.escutaRemota));
+  if(dual)lines.push('Escuta conjunta confirmada · '+tri(checks.escutaConjunta));
+  lines.push('Interlocutor confirmou que continuou ouvindo · '+tri(checks.comunicaçãoPreservada));
+  if(checks.escutaRemota===false||checks.escutaConjunta===false)alert('Falha na escuta da chamada.');
+  if(checks.comunicaçãoPreservada===false)alert('Comunicação interrompida. Encerre o teste.');
+ }
+ if((full||id==='A08')&&!(x.quadros>=2))alert('Vídeo sem quadros suficientes.');
+ return {title:x.teste, result, lines,warn};
+}
+function add(parent,tag,value){const n=document.createElement(tag);n.textContent=value;parent.append(n);return n}
+function render(data,label){
+ el('results').replaceChildren();el('status').textContent=label;
+ data.forEach((x,i)=>{
+ const a=add(el('results'),'article','');
+ try{const r=analyze(x);if(r.warn){a.className='warn';add(a,'b','Revisar evidências')}add(a,'h2',(i+1)+' · '+r.title);add(a,'b','Resultado do app · '+r.result);
+ const ul=add(a,'ul','');r.lines.forEach(l=>add(ul,'li',l))}
+ catch{a.className='warn';a.textContent='Arquivo '+(i+1)+' · Use um JSON do TabCapture 0.1.3 ou 0.1.4 de até 1 MB.'}
+ });
+}
+let seq=0;
+el('files').onchange=async e=>{
+ const files=Array.from(e.target.files), n=++seq;e.target.value='';
+ if(files.length>30)return render([],'Selecione até 30 relatórios por rodada.');
+ const data=await Promise.all(files.map(async f=>{try{if(f.size<=1000000)return JSON.parse(await f.text())}catch{}return null}));
+ if(n===seq)render(data,files.length+' arquivo(s) selecionado(s) · confira o resultado do app em cada cartão.');
+};
+el('clear').onclick=()=>{seq++;render([],'Relatórios removidos desta página.')};
+el('demo').onclick=()=>{seq++;render([
+ {versão:'0.1.4',teste:'A04 • Microfone',resultado:'Erro interno • fonte',eventos:['0:STEP:MIC_BUILD_48000_1','0:ERROR:MIC_BUILD_48000_1:UnsupportedOperationException']},
+ {versão:'0.1.4',teste:'A05 • Mídia de referência',resultado:'Conferir gravação',eventos:['TONE:ADVANCING','2:STEP:POLICY_RESULT_0','2:FORMAT:48000:2:2:state=1','2:READY:2:ts','2:SILENCED:false'],Mídia:{lacunasMs:20,picoDb:-20,rmsDbPorSegundo:Array(15).fill(-25)},referência440:{confere:true}}
+],'SIMULAÇÃO · dados fictícios para conhecer a ferramenta.')};
+</script></html>

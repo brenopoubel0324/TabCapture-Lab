@@ -80,9 +80,10 @@ class Session:Service(){
         var tone:AudioTrack?=null
         var start=0L
         var duration=0
-        var routeOk=true
+        val routes=Routes(if(test !in listOf(6,7,9))null else if(i.getBooleanExtra("bt",true))"Bluetooth" else "alto-falante")
+        info.put("rotaSolicitada",routes.requested?:JSONObject.NULL)
         var issue=""
-        var lastRoute=-1
+        var lastRoute=""
         var bound=false
         var drained=true
         var requestedWriter=false
@@ -151,9 +152,15 @@ class Session:Service(){
                 }
                 val s=((System.nanoTime()-start)/1000000000L).toInt().coerceAtMost(secs-1)
                 if(s!=last){
-                    val route=sound.communicationDevice?.type?:0
-                    if(route!=lastRoute){events.add("rota $s s: $route");lastRoute=route}
-                    if(full && s>=10 && (if(i.getBooleanExtra("bt",true)) route !in listOf(7,8,26,27) else route!=2))routeOk=false
+                    if(routes.requested!=null){
+                        val mode=runCatching{sound.mode}.getOrDefault(-1)
+                        val type=runCatching{sound.communicationDevice?.type}.getOrNull()?:0
+                        if(lastRoute!="$mode/$type"){
+                            events.add("rota $s s: $type modo $mode")
+                            lastRoute="$mode/$type"
+                        }
+                        if(!full || s>=10)routes.sample(mode,type)
+                    }
                     val msg=when{
                         full->Lab.steps[s/10]
                         test==7->listOf("Fale só você","Só a outra pessoa fala","Falem juntos")[s/5]
@@ -188,13 +195,14 @@ class Session:Service(){
         Lab.status.value="Analisando arquivos…"
         notifications.notify(44,notice("Gravação encerrada • analisando"))
         info.put("escritaFinalizada",drained).put("silenciadasPeloSistema",JSONArray(gate.blockedChannels()))
+        info.transport(channels,events,routes)
         val rawFiles=channels.filter{File(dir,"$it.raw").length()>0}
         if(!drained){
             save("Inconclusivo • fim da escrita não confirmado")
             return
         }
         try{
-            info.put("erroVídeo",screen.failure).put("ms",duration).put("quadros",screen.frames).put("fpsAlvo",screen.fps).put("rotaCompatível",routeOk)
+            info.put("erroVídeo",screen.failure).put("ms",duration).put("quadros",screen.frames).put("fpsAlvo",screen.fps)
             val tracks=mutableMapOf<Int,Track>()
             for(ch in channels){
                 val raw=File(dir,"$ch.raw")
@@ -202,15 +210,12 @@ class Session:Service(){
                     val tr=readTrack(raw,start,duration)
                     tracks[ch]=tr
                     wav(File(dir,"$ch.wav"),tr.x)
-                    info.put(Lab.names[ch],JSONObject().put("picoDb",tr.peak).put("rmsDbPorSegundo",JSONArray(tr.seconds))
-                        .put("lacunasMs",tr.lostMs).put("inícioMs",tr.offsetMs))
                 }
             }
             val pattern=if(test==5)tracks[2]?.let{measureReference(it.x)} else null
             if(pattern!=null)info.put("referência440",JSONObject().put("tomPct",pattern.tonePercent)
                 .put("pausasPct",pattern.quietPercent).put("blocos100ms",pattern.blocks).put("confere",pattern.matches))
-            for(ch in channels)info.put("amostras$ch",events.any{it.startsWith("$ch:READY:")})
-            if(channels.any{it!=0})info.put("políticaRegistrada",events.any{it.endsWith(":STEP:POLICY_RESULT_0")})
+            info.signalDetails(tracks,channels.size==2,full)
             val echo=if(tracks.size==2){
                 val a=tracks.getValue(0)
                 val b=tracks.getValue(1)
@@ -242,7 +247,7 @@ class Session:Service(){
                 events.any{it.contains("READ:")}->"Inconclusivo • erro de leitura da fonte"
                 events.any{it.contains("ERROR:")}->"Erro interno • fonte"
                 gate.blockedChannels().isNotEmpty()->"Silenciado pelo Android • "+gate.blockedChannels().joinToString{Lab.names[it]}
-                else->controlResult(verdict(tracks,channels,full,videoOk,false,routeOk,echo.suspect),test==5,pattern)
+                else->controlResult(verdict(tracks,channels,full,videoOk,false,routes.compatible()==true,echo.suspect),test==5,pattern)
             }
             save(result)
             cleanupAudio(dir,channels,result=="Conferir gravação" && rawFiles.size==channels.size)

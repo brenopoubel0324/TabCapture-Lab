@@ -21,7 +21,7 @@ fun correlation(a:ShortArray,b:ShortArray):Double {
     }
     return if(x*y>0) abs(z)/sqrt(x*y) else 0.0
 }
-data class Track(val x:ShortArray,val seconds:List<Int>,val peak:Int,val lostMs:Int,val offsetMs:Int) {
+data class Track(val x:ShortArray,val seconds:List<Int>,val peak:Int,val lostMs:Int,val offsetMs:Int,val coverage:IntArray?=null) {
     val frames by lazy {activity(x)}
     fun active(from:Int=0,to:Int=seconds.size):Boolean {
         var count=0
@@ -32,6 +32,7 @@ data class Track(val x:ShortArray,val seconds:List<Int>,val peak:Int,val lostMs:
 fun readTrack(file:File,start:Long,duration:Int,recover:Boolean=false):Track {
     require(duration in 1..60000)
     val out=ShortArray((duration.toLong()*RATE/1000L).toInt())
+    val coverage=IntArray((out.size+STEP-1)/STEP)
     var pos=0; var peak=0;var missing=0;var offset=-1
     val buf=ByteArray(1920)
     DataInputStream(file.inputStream().buffered()).use { input ->
@@ -52,7 +53,7 @@ fun readTrack(file:File,start:Long,duration:Int,recover:Boolean=false):Track {
             }
             for(i in 0 until n step 2){
                 val s=(buf[i].toInt() and 255)+(buf[i+1].toInt() shl 8)
-                if(pos in out.indices){out[pos]=s.toShort();peak=max(peak,abs(s))}
+                if(pos in out.indices){out[pos]=s.toShort();coverage[pos/STEP]++;peak=max(peak,abs(s))}
                 pos++
             }
         }
@@ -63,7 +64,7 @@ fun readTrack(file:File,start:Long,duration:Int,recover:Boolean=false):Track {
         for(i in first until end)sum+=out[i]*out[i]
         db(sqrt(sum/(end-first)))
     }
-    return Track(out,levels,db(peak.toDouble()),(missing+max(0,out.size-pos))/48,offset)
+    return Track(out,levels,db(peak.toDouble()),(missing+max(0,out.size-pos))/48,offset,coverage)
 }
 fun wav(f:File,x:ShortArray){
     val tmp=File(f.parentFile,f.name+".part")

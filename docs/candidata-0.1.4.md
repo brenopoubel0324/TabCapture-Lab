@@ -1,0 +1,22 @@
+# TabCapture Lab 0.1.4 • candidata local para revisão
+
+Base 45c88d7917f11e716c82256ff9a32961745793e7. Pacote lab.tab.capture, código 5. Nada muda no esquema do histórico, nas permissões do manifesto ou na prioridade das rotas. Os dois READMEs continuam descrevendo a prévia 0.1.3.
+
+## Como revisar sem aparelho
+
+- No código recuperado, execute `bash gradlew testDebugUnitTest lintDebug assembleRelease` com JDK 17 ou compatível, SDK Android 37 e as dependências do projeto disponíveis. A montagem local gera um APK sem assinatura. Não instale esse arquivo sobre a prévia.
+- Rode `node kit/tests/analyzer.cjs` e `pwsh -NoProfile -File kit/tests/permissions.ps1` para exercitar o HTML e os parsers com dados fictícios. A verificação opcional de interface `node kit/tests/offline.cjs` usa Playwright e /usr/bin/chromium no Linux.
+- O kit distribuível é o conteúdo de kit/windows. O HTML não depende do PowerShell. A consulta do aparelho é opcional e não faz parte dos testes automatizados.
+
+## Contrato do relatório
+
+1. Na versão 0.1.4, sinal, ativosMs, medidosMs e rmsDb complementam cada faixa. A classificação PCM separa ausência de blocos, zeros medidos, nível baixo, atividade breve e pelo menos 1 s de atividade. A 0.1.3 fornece apenas níveis agregados para essa análise. O leitor aceita ambas e sinaliza campos incompletos.
+2. shell.uid é o UID do processo do serviço. Cada permissão é consultada depois de remover a identidade Binder do chamador, com o PID e UID reais. Uma falha de consulta vira null. A ausência isolada de BYPASS não barra o teste. O AppOp é uma observação momentânea. Veja a referência AOSP em kit/windows/Comparacao.md.
+3. janelas contém as duas faixas para cada etapa, evidência de atividade cruzada e comparação de similaridade quando há dados. A correlação não identifica locutores. A sobreposição continua restrita à fala conjunta. O áudio das duas pessoas ainda requer escuta.
+4. BUFFER_MIN mantém o retorno bruto. BUFFER_DEFAULT identifica a decisão de deixar o Builder dimensionar uma configuração explícita. BUFFER_NATIVE identifica taxa automática. BUFFER_ACTUAL indica tamanho efetivo em frames. Há no máximo cinco configurações de microfone e nenhuma repetição depois de iniciar. SecurityException não ativa negociação. Um sink legado depende do dimensionamento interno da plataforma.
+5. iniciouN registra RECORDSTATE_RECORDING verificado. amostrasN pode incluir preparo. Os níveis vêm da faixa gravada. confirmações pode registrar sim, não ou pendente, inclusive sem aprovar uma captura que falhou. Preservar comunicação depende da resposta do interlocutor. Os relatórios antigos não ganham confirmações presumidas.
+6. rotaSolicitada expressa a intenção. saídasComunicação contém mudanças da saída observada uma vez por segundo em modo de comunicação, após a preparação de 10 s nos integrados. O app não muda a rota. A2DP isolado não prova saída da chamada. entradaN separa o MIC do mix virtual com tipos Android observados na janela. Ausência de prova deixa a compatibilidade em null. Um dispositivo selecionado pelo sistema não comprova que o interlocutor foi ouvido.
+
+## Limites
+
+A04, A05 e A08 foram relatados como bem-sucedidos fora de chamada na prévia 0.1.3. Isso não valida o código novo. A06, A07 e T01–T04 permanecem pendentes de ensaio consentido. Não há gravações nem diagnósticos reais no pacote.

@@ -1,6 +1,7 @@
 package lab.tab
 
 import android.content.*
+import android.app.AppOpsManager
 import android.media.*
 import android.os.*
 import android.os.Process
@@ -38,9 +39,24 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
         val identity=Binder.clearCallingIdentity()
         try {
             val o=JSONObject().put("uid",Process.myUid())
-            for(p in listOf("RECORD_AUDIO","CAPTURE_AUDIO_OUTPUT","CAPTURE_VOICE_COMMUNICATION_OUTPUT","MODIFY_AUDIO_ROUTING")) {
-                o.put(p,context.checkPermission("android.permission.$p",Process.myPid(),Process.myUid())==android.content.pm.PackageManager.PERMISSION_GRANTED)
+            val grants=probePermissions{p->
+                context.checkPermission("android.permission.$p",Process.myPid(),Process.myUid())==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
             }
+            for((p,state) in grants)o.put(p,state?:JSONObject.NULL)
+            val op=runCatching{
+                context.getSystemService(AppOpsManager::class.java).checkOpNoThrow(
+                    AppOpsManager.OPSTR_RECORD_AUDIO,Process.myUid(),context.opPackageName)
+            }.getOrNull()
+            o.put("appOpMicrofone",when(op){
+                AppOpsManager.MODE_ALLOWED->"allow"
+                AppOpsManager.MODE_IGNORED->"ignore"
+                AppOpsManager.MODE_ERRORED->"deny"
+                AppOpsManager.MODE_DEFAULT->"default"
+                AppOpsManager.MODE_FOREGROUND->"foreground"
+                else->"desconhecido"
+            })
+            o.put("concorrência","Não comprovada. BYPASS isolado não decide a captura.")
             val trace=Stage{}
             val loop=Loop(context,trace)
             o.put("api",runCatching {
@@ -86,15 +102,19 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
                     check(r.state==AudioRecord.STATE_INITIALIZED && count in 1..2 &&
                         r.audioFormat==AudioFormat.ENCODING_PCM_16BIT && r.sampleRate in 8000..96000 && (channel==0 || r.sampleRate==RATE))
                     val pcm=PcmNormalizer(r.sampleRate,count)
+                    val actual=r.bufferSizeInFrames
+                    trace.step("BUFFER_ACTUAL_$actual")
+                    check(actual>0)
                     trace.step("RECORD_START")
                     r.startRecording()
-                    trace.step("RECORD_STARTED")
                     check(r.recordingState==AudioRecord.RECORDSTATE_RECORDING)
+                    trace.step("RECORD_STARTED")
                     val b=pcm.output
                     trace.step("FIRST_READ")
                     var next=0L
                     var inputFrames=0L
                     var lastRoute=-1
+                    var lastInput=-1
                     val stamp=AudioTimestamp()
                     var silence="unset"
                     var lastRead=System.nanoTime()
@@ -129,6 +149,10 @@ class ShellAudio(private val base: Context) : ILab.Stub() {
                         }
                         if(now>next){
                             val route=runCatching{r.routedDevice?.type}.getOrNull()?:0
+                            if(start>=windowStart && start<windowEnd && lastInput!=route){
+                                client.report(channel,-99,"INPUT:$route")
+                                lastInput=route
+                            }
                             val state=runCatching{r.activeRecordingConfiguration?.isClientSilenced}.getOrNull()?.toString()?:"unknown"
                             if(now>=windowStart && state!=silence){
                                 silence=state
@@ -170,17 +194,16 @@ private fun format(mask:Int,rate:Int=RATE)=AudioFormat.Builder().apply{
     if(rate!=0)setSampleRate(rate)
 }.setChannelMask(mask).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
 
-private fun minimum(mask:Int,rate:Int,trace:Stage):Int {
+private fun minimum(mask:Int,rate:Int,trace:Stage):Int? {
     trace.step("BUFFER_QUERY_$rate")
     val min=AudioRecord.getMinBufferSize(rate,mask,AudioFormat.ENCODING_PCM_16BIT)
-    trace.step("BUFFER_MIN_${rate}_$min")
-    return bufferBytes(min,rate,if(mask==AudioFormat.CHANNEL_IN_MONO)1 else 2)
+    return chooseBuffer(min,rate,if(mask==AudioFormat.CHANNEL_IN_MONO)1 else 2,trace)
 }
 
 private fun recordBuilder(ctx:Context,mask:Int,trace:Stage,rate:Int=RATE):AudioRecord.Builder {
     val builder=AudioRecord.Builder().setContext(ctx)
-    if(rate==0)return builder
-    val buffer=minimum(mask,rate,trace)
+    if(rate==0){trace.step("BUFFER_NATIVE");return builder}
+    val buffer=minimum(mask,rate,trace)?:return builder
     trace.step("BUFFER_$buffer")
     return builder.setBufferSizeInBytes(buffer)
 }
@@ -196,7 +219,6 @@ private fun microphone(ctx:Context,trace:Stage):AudioRecord = negotiateMic(trace
         trace.step("MIC_ACTUAL_${r.sampleRate}_${r.channelCount}_${r.audioFormat}_${r.state}")
         require(r.state==AudioRecord.STATE_INITIALIZED && r.channelCount==f.channels &&
             r.audioFormat==AudioFormat.ENCODING_PCM_16BIT && r.sampleRate in 8000..96000)
-        if(r.sampleRate!=f.rate)minimum(mask,r.sampleRate,trace)
         r
     }catch(t:Throwable){r.release();throw t}
 }
@@ -273,7 +295,6 @@ private class Loop(val ctx:Context,val trace:Stage) {
             trace.step("SINK_BUILD_CONTEXT")
             method.invoke(ap,m,recorder)
         }else{
-            minimum(AudioFormat.CHANNEL_IN_STEREO,RATE,trace)
             trace.step("SINK_BUILD_LEGACY")
             policy.getMethod("createAudioRecordSink",mix).invoke(ap,m)
         }

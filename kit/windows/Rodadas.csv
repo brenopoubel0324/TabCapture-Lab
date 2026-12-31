@@ -1,0 +1,5 @@
+﻿Teste;Aplicativo;Rota esperada;Saída de comunicação;Entrada MIC;Mix virtual;A04;A05;A06;A07;Escuta local;Escuta remota;Escuta conjunta;Interlocutor ouviu;Vídeo;Sincronia;Observações
+T01;Teams;Bluetooth;;;;;;;;;;;;;;
+T02;Teams;Alto-falante;;;;;;;;;;;;;;
+T03;Meet;Bluetooth;;;;;;;;;;;;;;
+T04;Meet;Alto-falante;;;;;;;;;;;;;;

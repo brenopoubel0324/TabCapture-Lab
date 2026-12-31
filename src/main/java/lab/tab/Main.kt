@@ -104,7 +104,7 @@ class Main:ComponentActivity(){
                         bridge.open(info)
                         val o=info.getJSONObject("shell")
                         if(t==3)if(o.getString("api")=="OK")"Métodos localizados • política ainda não testada" else "Incompatível"
-                        else if(listOf("RECORD_AUDIO","CAPTURE_AUDIO_OUTPUT","CAPTURE_VOICE_COMMUNICATION_OUTPUT","MODIFY_AUDIO_ROUTING").any{!o.getBoolean(it)})"Bloqueado • permissão ausente" else "Permissões presentes • captura ainda não testada"
+                        else "UID "+o.getInt("uid")+" • permissões individuais no histórico"
                     }
                 }catch(_:WrongProviderUid){"Incompatível • use o provedor via ADB"}
                 catch(_:PermissionMissing){"Autorização do provedor ausente"}
@@ -156,10 +156,8 @@ class Main:ComponentActivity(){
         LaunchedEffect(Unit){
             while(true){
                 sh=when{Lab.granted()->"Autorizado";Lab.available()->"Aguardando autorização";else->if(runCatching{packageManager.getPackageInfo("moe.shizuku.privileged.api",0)}.isSuccess)"Inativo" else "Não detectado"}
-                val output=getSystemService(AudioManager::class.java).communicationDevice
-                route=if(output==null)"Sem rota ativa" else when(output.type){
-                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER->"Alto-falante";AudioDeviceInfo.TYPE_BLUETOOTH_SCO,AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,AudioDeviceInfo.TYPE_BLE_HEADSET,AudioDeviceInfo.TYPE_BLE_SPEAKER->"Bluetooth";else->"Outra saída"
-                }
+                val audio=getSystemService(AudioManager::class.java)
+                route=runCatching{callOutput(audio.mode,audio.communicationDevice?.type?:0)}.getOrDefault(UNKNOWN)
                 delay(1100)
             }
         }
@@ -203,6 +201,8 @@ class Main:ComponentActivity(){
                         1->Panel{
                             Text("Diagnóstico individual",fontSize=21.sp,fontWeight=FontWeight.Bold)
                             Text("A01–A03 verificam o ambiente. A04–A08 duram até 15 s. Use A05 fora da chamada e A06–A07 durante a chamada.",color=muted)
+                            Text("Saída esperada em A06 e A07. Selecione a rota no app da chamada.",color=muted)
+                            Choice("Bluetooth","Alto-falante",bluetooth){bluetooth=it}
                             Lab.tests.forEachIndexed{j,label->OutlinedButton({if(j<3)request(j+1,label,bluetooth)else confirm=j+1},Modifier.fillMaxWidth(),enabled=!busy){Text(label)}}
                         }
                         else->if(all.isEmpty())Text("Os resultados ficarão aqui.")else all.forEach{r->
@@ -247,6 +247,36 @@ class Main:ComponentActivity(){
             TextButton(back){Text("‹ Voltar")}
             Text(r.title,fontSize=23.sp,fontWeight=FontWeight.Bold)
             Text(r.state,color=mint)
+            if(r.title.startsWith("A02"))meta.optJSONObject("shell")?.let{shell->
+                for(p in audioPermissions)Text(p+" · "+when(shell.opt(p)){true->"concedida";false->"ausente";else->"desconhecida"})
+                Text("AppOps de microfone · "+shell.optString("appOpMicrofone","desconhecido"))
+                Text("A ausência isolada de BYPASS não impede o teste. A concorrência depende da chamada.",color=muted)
+            }
+            if(meta.has("saídasComunicação") && !meta.isNull("rotaSolicitada")){
+                Text("Esperada · "+meta.optString("rotaSolicitada")+"  /  Comunicação · "+
+                    (meta.optJSONArray("saídasComunicação")?.join(" → ")?.ifBlank{UNKNOWN}?:UNKNOWN))
+            }
+            for(ch in 0..2)if(meta.has("iniciou$ch")){
+                val input=meta.optJSONObject("entrada$ch")
+                val codes=input?.optJSONArray("tiposAndroid")
+                val types=if(codes==null)UNKNOWN else (0 until codes.length()).joinToString(" → "){
+                    inputLabel(codes.optInt(it))
+                }.ifBlank{UNKNOWN}
+                Text(Lab.names[ch]+" · "+input?.optString("fonte")+" · entrada Android "+types+
+                    " · início "+(if(meta.optBoolean("iniciou$ch"))"sim" else "não confirmado")+
+                    " · amostras "+(if(meta.optBoolean("amostras$ch"))"sim" else "não confirmadas")+
+                    " · "+(meta.optJSONObject(Lab.names[ch])?.optString("sinal")?:"sem medição"))
+            }
+            meta.optJSONArray("janelas")?.let{rows->
+                repeat(rows.length()){index->
+                    val row=rows.optJSONObject(index)?:return@repeat
+                    Text(row.optString("fase","fase desconhecida")+" · "+Lab.names.take(2).joinToString(" / "){key->
+                        key+" "+(row.optJSONObject(key)?.optString("sinal")?:"sem medição")
+                    })
+                    if(row.optBoolean("possívelEcoOuDuplicação"))Text("Possível eco ou duplicação",color=peach)
+                    else if(row.optBoolean("atividadeNaOutraFaixa"))Text("Atividade na outra faixa. Confira vazamento por escuta.",color=peach)
+                }
+            }
             if(old)Text("Sessão da versão 0.1.0. Repita o teste para validar a simultaneidade.",color=peach)
             if(meta.has("sobreposiçãoMs")) Text("Atividade simultânea na etapa conjunta: "+meta.getInt("sobreposiçãoMs")+" ms")
             if(raw){
@@ -287,21 +317,51 @@ class Main:ComponentActivity(){
             val pattern=meta.optJSONObject("referência440")
             if(media && pattern!=null)Text("440 Hz: "+pattern.optInt("tomPct")+"% dos blocos de tom e "+pattern.optInt("pausasPct")+"% das pausas conferem.")
             if(media && pattern==null)Text("Sem análise do padrão de referência. Repita A05 na versão atual.",color=peach)
-            if(!old && (!media || pattern?.optBoolean("confere")==true) && r.state=="Conferir gravação"){
+            val eligible=r.state=="Conferir gravação"
+            val reviewFailure=meta.optString("versão")=="0.1.4" && meta.has("rotaSolicitada") &&
+                !meta.isNull("rotaSolicitada") && !meta.has("conferência")
+            if(!old && (!media || pattern?.optBoolean("confere")==true) && (eligible || reviewFailure)){
                 val full=r.title.startsWith("T")
-                val items=if(full)listOf("A tela está visível e o vídeo reproduz","Ouvi cada fala em sua faixa e as duas juntas","A outra pessoa me ouviu durante o teste","A sincronia parece correta e a rota foi mantida")
-                    else if(r.title.startsWith("A04"))listOf("Ouvi minha frase com clareza na faixa Minha voz")
-                    else if(media)listOf("Ouvi o tom alternando com pausas na faixa Mídia")
-                    else if(r.title.startsWith("A07"))listOf("Ouvi minha voz na faixa Microfone e a outra em Comunicação","Nos últimos 5 s, ouvi falas distintas no mesmo intervalo nas duas faixas","A outra pessoa me ouviu durante o teste")
-                    else listOf("Conferi a reprodução de cada arquivo esperado")
-                val checked=remember(r.id){mutableStateListOf<Boolean>().apply{repeat(items.size){add(false)}}}
-                items.forEachIndexed{j,s->Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked[j],{checked[j]=it});Text(s)}}
-                fun mark(state:String){
-                    val updated=JSONObject(r.json).put("conferência",state).put("sincroniaMedida","pendente")
-                    Lab.io.execute{Lab.dao(this@Main).put(r.copy(state=state,json=updated.toString()))}
+                val dual=full || r.title.startsWith("A07")
+                val items=buildMap<String,String>{
+                    if(full || r.title.startsWith("A08"))put("vídeo","A tela está visível e o vídeo reproduz")
+                    if(dual || r.title.startsWith("A04"))put("escutaLocal","Ouvi minha frase na faixa Minha voz")
+                    if(dual || r.title.startsWith("A06")){
+                        put("escutaRemota","Ouvi a frase da outra pessoa na faixa Comunicação")
+                        if(dual)put("escutaConjunta","Ouvi falas distintas nas duas faixas durante a etapa conjunta")
+                        put("comunicaçãoPreservada","A outra pessoa confirmou que continuou me ouvindo")
+                    }
+                    if(media)put("tom","Ouvi o tom alternando com pausas na faixa Mídia")
+                    if(full)put("sincroniaERota","A sincronia parece correta e a rota foi mantida")
                 }
-                Button({mark("Aprovado manualmente")},enabled=checked.all{it}){Text("Confirmar resultado")}
-                TextButton({mark("Parcial • falha na conferência")}){Text("Registrar falha")}
+                val checked=remember(r.id){
+                    val saved=meta.optJSONObject("confirmações")
+                    mutableStateListOf<Boolean?>().apply{items.keys.forEach{add(saved?.opt(it) as? Boolean)}}
+                }
+                items.values.forEachIndexed{j,s->
+                    Text(s)
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        for((answer,label) in listOf(true to "Sim",false to "Não",null to "Pendente")){
+                            FilterChip(checked[j]==answer,{checked[j]=answer},{Text(label)})
+                        }
+                    }
+                }
+                fun mark(state:String?){
+                    val updated=JSONObject(r.json)
+                    if(state!=null)updated.put("conferência",state).put("sincroniaMedida","pendente")
+                    val checks=JSONObject()
+                    items.keys.forEachIndexed{index,key->checks.put(key,checked[index]?:JSONObject.NULL)}
+                    updated.put("confirmações",checks)
+                    Lab.io.execute{
+                        Lab.dao(this@Main).put(r.copy(state=state?:r.state,json=updated.toString()))
+                        runOnUiThread{toast("Conferência salva")}
+                    }
+                }
+                if(eligible){
+                    Button({mark("Aprovado manualmente")},enabled=checked.isNotEmpty() && checked.all{it==true}){Text("Confirmar resultado")}
+                    TextButton({mark("Parcial • falha na conferência")},enabled=checked.any{it==false}){Text("Registrar falha")}
+                }
+                OutlinedButton({mark(null)}){Text("Salvar respostas sem alterar o resultado")}
             }
             Button({getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("TabCapture",r.report()));toast("Diagnóstico copiado")}){Text("Copiar diagnóstico")}
             OutlinedButton({write(null,r)}){Text("Exportar JSON")}
