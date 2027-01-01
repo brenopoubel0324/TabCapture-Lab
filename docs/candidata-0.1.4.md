@@ -1,6 +1,17 @@
-# TabCapture Lab 0.1.4 • candidata local para revisão
+# TabCapture Lab 0.1.4 • notas da prévia
 
-Base 45c88d7917f11e716c82256ff9a32961745793e7. Pacote lab.tab.capture, código 5. Nada muda no esquema do histórico, nas permissões do manifesto ou na prioridade das rotas. Os dois READMEs continuam descrevendo a prévia 0.1.3.
+Base 45c88d7917f11e716c82256ff9a32961745793e7. Pacote lab.tab.capture, código 5. Nada muda no esquema do histórico, nas permissões do manifesto ou na prioridade das rotas. Os resultados físicos anteriores correspondem à 0.1.3.
+
+## Prévia no GitHub
+
+[Arquivos de teste](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.4) · [Guia de uso](guia.md) · [Kit Windows](../kit/windows/LEIA-ME.md)
+
+O APK Debug corresponde à revisão `61c131312951fba05280d868a8cc141e5d4927c1`. A assinatura experimental é a mesma da 0.1.3.
+
+| Arquivo | SHA-256 |
+| --- | --- |
+| TabCapture-Lab-0.1.4.apk | `6db0a9ebdf777d025526fdb8d7ffe5bcaaab2bc93806ed55f1d1394fbfa24cda` |
+| Diagnostico-Windows-0.1.4.zip | `c76f230b078aee0524788f683f6d7b56991e65d37d88ddd43e5413b5e07b6185` |
 
 ## Como revisar sem aparelho
 

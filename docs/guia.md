@@ -1,6 +1,6 @@
 # Guia de uso e compilação do TabCapture Lab
 
-[Início](../README.pt-BR.md) · [Versão de teste 0.1.3](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.3) · [Roteiro de validação](reteste-0.1.3.md)
+[Início](../README.pt-BR.md) · [Versão de teste 0.1.4](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.4) · [Notas técnicas](candidata-0.1.4.md)
 
 ## Como preparar o Tab
 
@@ -15,7 +15,7 @@ No Galaxy Tab S10+ com Android 17, usamos o **Shevery** em modo shell (UID 2000,
 ## Primeira rodada
 
 - Fora da chamada, use A04 e fale por 5 segundos. A05 alterna um tom de 440 Hz e pausas de um segundo desde o preparo para testar mídia. Abaixe o volume primeiro. A08 testa apenas vídeo. Autorize a captura local da tela inteira na caixa do Android. O conteúdo é gravado no Tab. Não acione Apresentar ou Compartilhar no Teams ou Meet.
-- Entre na chamada combinada, confira se ambos se escutam e use fone Bluetooth primeiro. No TabCapture, rode A06 com a outra pessoa falando e A07 com ambos. O cronômetro começa depois da primeira amostra de cada fonte. O preparo descarta o áudio inicial e tem limite de 8 s após a conexão do serviço. No A07, fale sozinho de 0 a 5 s, deixe a outra pessoa falar de 5 a 10 s e falem juntos de 10 a 15 s. Combine a sequência antes e acompanhe a notificação. Retorne à chamada em cada teste. Confira as faixas isoladas após a chamada, evitando reproduzi-las para os participantes.
+- Entre na chamada combinada, confira se ambos se escutam e use fone Bluetooth primeiro. Em Individual, selecione a mesma saída escolhida no app da reunião. Se a saída observada divergir ou ficar desconhecida, salve as respostas e repita o ensaio antes de aprovar. Rode A06 com a outra pessoa falando e A07 com ambos. O cronômetro começa depois da primeira amostra de cada fonte. O preparo descarta o áudio inicial e tem limite de 8 s após a conexão do serviço. No A07, fale sozinho de 0 a 5 s, deixe a outra pessoa falar de 5 a 10 s e falem juntos de 10 a 15 s. Combine a sequência antes e acompanhe a notificação. Retorne à chamada em cada teste. Confira as faixas isoladas após a chamada, evitando reproduzi-las para os participantes.
 - Em Integrado, marque a plataforma e a saída já escolhida na reunião. A seleção registra a intenção. O app não altera a rota do áudio. A plataforma é informada manualmente. Selecione Iniciar e aceite a captura da tela inteira. A caixa de diálogo do Android pode usar o termo compartilhamento para a autorização local. Não há transmissão pelo TabCapture.
 - Volte ao Teams ou Meet e siga a tabela abaixo. Evite mudar a orientação e a rota durante esses 60 segundos. Um toque curto de vibração pode marcar as etapas se o sistema permitir. Pare na notificação se a outra pessoa deixar de ouvir você. A combinação pode demorar após a gravação.
 

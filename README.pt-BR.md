@@ -1,10 +1,10 @@
 <h1><img src="docs/images/mark.svg" width="40" height="40" alt="" align="center"> TabCapture Lab</h1>
 
-[![Android 14+](https://img.shields.io/badge/Android-14%2B-102431?labelColor=18554f)](build.gradle) [![0.1.3](https://img.shields.io/badge/Pr%C3%A9via-0.1.3-51e4be?labelColor=102431)](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.3)
+[![Android 14+](https://img.shields.io/badge/Android-14%2B-102431?labelColor=18554f)](build.gradle) [![0.1.4](https://img.shields.io/badge/Pr%C3%A9via-0.1.4-51e4be?labelColor=102431)](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.4)
 
-[English](README.md) · [Baixar a prévia 0.1.3](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.3) · [Roteiro de testes](docs/reteste-0.1.3.md)
+[English](README.md) · [Baixar a prévia 0.1.4](https://github.com/brenopoubel0324/TabCapture-Lab/releases/tag/0.1.4) · [Roteiro de testes](docs/guia.md)
 
-> **Vai testar o app?** Escolha a **0.1.3** acima. O link **Latest** do GitHub ainda leva à 0.1.1 porque a 0.1.3 é uma prévia.
+> **Vai testar o app?** Escolha a **0.1.4** acima. O link **Latest** do GitHub ainda leva à 0.1.1 porque a 0.1.4 é uma prévia.
 
 **Um tablet Android consegue gravar as duas vozes de uma chamada junto com a tela?** O TabCapture Lab permite testar microfone, mídia, áudio de comunicação e tela separadamente antes de combinar as fontes.
 
@@ -32,7 +32,7 @@ O tom do A05 é gerado pelo próprio app. O áudio de chamadas usa outro caminho
 Use Android 14 ou superior, um serviço compatível com Shizuku iniciado via ADB sem root e cerca de 200 MB livres por teste integrado. A compatibilidade varia conforme o aparelho, o firmware e o app de chamadas.
 
 1. Se ainda não tiver um serviço compatível em execução, [configure o Shizuku](https://shizuku.rikka.app/guide/setup/). A depuração sem fio permite fazer isso sem PC.
-2. Baixe o [APK assinado de teste](https://github.com/brenopoubel0324/TabCapture-Lab/releases/download/0.1.3/TabCapture-Lab-0.1.3.apk) e compare o SHA-256 com o [arquivo de verificação](https://github.com/brenopoubel0324/TabCapture-Lab/releases/download/0.1.3/TabCapture-Lab-0.1.3.sha256). No tablet testado, atualizar sobre a 0.1.1 assinada preservou todas as sessões.
+2. Baixe o [APK assinado de teste](https://github.com/brenopoubel0324/TabCapture-Lab/releases/download/0.1.4/TabCapture-Lab-0.1.4.apk) e compare o SHA-256 com o [arquivo de verificação](https://github.com/brenopoubel0324/TabCapture-Lab/releases/download/0.1.4/TabCapture-Lab-0.1.4.sha256). A 0.1.4 é uma compilação Debug com o mesmo certificado da 0.1.3. A atualização no tablet ainda precisa de validação. [Kit Windows](https://github.com/brenopoubel0324/TabCapture-Lab/releases/download/0.1.4/Diagnostico-Windows-0.1.4.zip)
 3. Em **Individual**, execute A01 → A02 → A03 → A02. Autorize o serviço para o TabCapture Lab. Confira cada resultado em **Histórico**.
 4. Comece fora de chamada. Fale por cinco segundos no A04. Abaixe o volume e pause outras mídias antes do A05. No A08, oculte dados pessoais antes de autorizar a captura da tela inteira. Confira as gravações em **Histórico**.
 
