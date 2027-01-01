@@ -11,6 +11,13 @@ O leitor HTML funciona offline com os JSON da prévia 0.1.3 e da candidata 0.1.4
 - A rota esperada é uma escolha do ensaio. A saída é amostrada em modo de comunicação. A entrada MIC é observada separadamente. Tipos comuns são 15 para microfone interno, 7 para SCO, 26 para Bluetooth LE e 25 para submix remoto. A fonte virtual da faixa Comunicação não determina o alto-falante físico. Valores ausentes ou 0 são desconhecidos.
 - Escuta e preservação da conversa são respostas humanas independentes. Pendente não significa falha. Um resultado manual antigo não cria respostas novas.
 
+### Alertas da revisão
+
+- “Estimativa RMS” usa apenas os segundos da fase indicada. Se faltar algum segundo, a janela fica sem medição. Os detalhes de uma janela da 0.1.4 têm prioridade sobre a estimativa.
+- A06, A07 e os integrados só podem receber nova aprovação se a saída observada corresponder à escolhida. Uma rota desconhecida exige repetir a sessão para validar a saída. Isso inclui históricos da 0.1.3 sem informações suficientes. É possível salvar respostas sem aprovar a gravação.
+- Quando AppOps retorna deny, ignore ou errored, o leitor alerta mesmo com a permissão concedida. O PowerShell lista restrições encontradas em AlertasAppOps, separando shell e app. Lista vazia não comprova acesso. Confira também os modos individuais.
+- Na nova revisão, sobreposições por recuo de tempo contam uma vez no áudio reconstruído. O kit não recalcula PCM de gravações antigas.
+
 ## Consulta opcional futura com aparelho autorizado
 
 O script abaixo depende de um aparelho conectado. Ele não é necessário para revisar a candidata. Mantenha Permissoes.ps1 e Preflight-Tab.ps1 juntos.

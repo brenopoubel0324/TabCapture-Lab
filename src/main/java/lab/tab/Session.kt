@@ -80,7 +80,7 @@ class Session:Service(){
         var tone:AudioTrack?=null
         var start=0L
         var duration=0
-        val routes=Routes(if(test !in listOf(6,7,9))null else if(i.getBooleanExtra("bt",true))"Bluetooth" else "alto-falante")
+        val routes=Routes(if(test !in listOf(6,7,9) || !i.hasExtra("bt"))null else if(i.getBooleanExtra("bt",true))"Bluetooth" else "alto-falante")
         info.put("rotaSolicitada",routes.requested?:JSONObject.NULL)
         var issue=""
         var lastRoute=""
@@ -247,7 +247,7 @@ class Session:Service(){
                 events.any{it.contains("READ:")}->"Inconclusivo • erro de leitura da fonte"
                 events.any{it.contains("ERROR:")}->"Erro interno • fonte"
                 gate.blockedChannels().isNotEmpty()->"Silenciado pelo Android • "+gate.blockedChannels().joinToString{Lab.names[it]}
-                else->controlResult(verdict(tracks,channels,full,videoOk,false,routes.compatible()==true,echo.suspect),test==5,pattern)
+                else->controlResult(verdict(tracks,channels,full,videoOk,false,routes.compatible(),echo.suspect),test==5,pattern)
             }
             save(result)
             cleanupAudio(dir,channels,result=="Conferir gravação" && rawFiles.size==channels.size)

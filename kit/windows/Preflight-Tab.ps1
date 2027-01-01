@@ -48,4 +48,8 @@ foreach ($p in @('RECORD_AUDIO','CAPTURE_AUDIO_OUTPUT','CAPTURE_VOICE_COMMUNICAT
 }
 $report['AppOps_Shell'] = if ($verified) { Get-MicMode (Read-Tab @('cmd','appops','get','2000','RECORD_AUDIO')) } else { 'desconhecido' }
 $report['AppOps_App'] = if ($profile -match '^\d+$') { Get-MicMode (Read-Tab @('cmd','appops','get','--user',$profile,'lab.tab.capture','RECORD_AUDIO')) } else { 'desconhecido' }
+$alerts = foreach ($target in @('AppOps_Shell','AppOps_App')) {
+    if (Test-MicRestriction $report[$target]) { "$target restringe RECORD_AUDIO" }
+}
+$report['AlertasAppOps'] = @($alerts)
 if ($Json) { [pscustomobject]$report | ConvertTo-Json } else { [pscustomobject]$report | Format-List }

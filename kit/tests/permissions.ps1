@@ -26,4 +26,10 @@ $tokens=$null
 $errors=$null
 [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path (Join-Path $PSScriptRoot '../windows/Preflight-Tab.ps1')), [ref]$tokens,[ref]$errors)
 if ($errors.Count) {throw $errors[0]}
-'11 checks + syntax OK'
+foreach ($mode in @('deny','ignore','errored','allow, deny')) {
+    if (!(Test-MicRestriction $mode)) {throw "missing warning $mode"}
+}
+foreach ($mode in @('allow','foreground','default','desconhecido')) {
+    if (Test-MicRestriction $mode) {throw "false warning $mode"}
+}
+'19 checks + syntax OK'

@@ -17,6 +17,13 @@ Base 45c88d7917f11e716c82256ff9a32961745793e7. Pacote lab.tab.capture, código 5
 5. iniciouN registra RECORDSTATE_RECORDING verificado. amostrasN pode incluir preparo. Os níveis vêm da faixa gravada. confirmações pode registrar sim, não ou pendente, inclusive sem aprovar uma captura que falhou. Preservar comunicação depende da resposta do interlocutor. Os relatórios antigos não ganham confirmações presumidas.
 6. rotaSolicitada expressa a intenção. saídasComunicação contém mudanças da saída observada uma vez por segundo em modo de comunicação, após a preparação de 10 s nos integrados. O app não muda a rota. A2DP isolado não prova saída da chamada. entradaN separa o MIC do mix virtual com tipos Android observados na janela. Ausência de prova deixa a compatibilidade em null. Um dispositivo selecionado pelo sistema não comprova que o interlocutor foi ouvido.
 
+## Revisão posterior a 2bf8744
+
+- O leitor calcula a estimativa RMS a partir dos segundos da própria janela. Uma classificação global não preenche fases ausentes. Quando faltam valores RMS necessários, a janela fica sem medição. A falta de detalhe na 0.1.4 gera aviso.
+- A06, A07 e testes integrados exigem a saída escolhida em todas as observações válidas, sem amostra de rota desconhecida. O histórico mantém aprovações anteriores. Uma sessão pendente sem prova da rota continua disponível para escuta, sem nova aprovação.
+- A02 e o kit sinalizam AppOps deny, ignore e errored mesmo com RECORD_AUDIO concedida. O modo foreground depende do estado do processo. Um modo desconhecido permanece desconhecido.
+- Para blocos repetidos ou com tempo regressivo, a última escrita prevalece no PCM. Cobertura, lacunas e pico são recalculados sobre as posições finais. A tolerância de 50 ms continua valendo para timestamps crescentes. Os testes cobrem recuo curto, sobreposição parcial, preenchimento de lacunas e limites da sessão.
+
 ## Limites
 
 A04, A05 e A08 foram relatados como bem-sucedidos fora de chamada na prévia 0.1.3. Isso não valida o código novo. A06, A07 e T01–T04 permanecem pendentes de ensaio consentido. Não há gravações nem diagnósticos reais no pacote.

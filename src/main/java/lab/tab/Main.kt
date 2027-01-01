@@ -104,6 +104,7 @@ class Main:ComponentActivity(){
                         bridge.open(info)
                         val o=info.getJSONObject("shell")
                         if(t==3)if(o.getString("api")=="OK")"Métodos localizados • política ainda não testada" else "Incompatível"
+                        else if(micOpBlocked(o.optString("appOpMicrofone")))"AppOps restringe o microfone • UID "+o.getInt("uid")
                         else "UID "+o.getInt("uid")+" • permissões individuais no histórico"
                     }
                 }catch(_:WrongProviderUid){"Incompatível • use o provedor via ADB"}
@@ -250,6 +251,8 @@ class Main:ComponentActivity(){
             if(r.title.startsWith("A02"))meta.optJSONObject("shell")?.let{shell->
                 for(p in audioPermissions)Text(p+" · "+when(shell.opt(p)){true->"concedida";false->"ausente";else->"desconhecida"})
                 Text("AppOps de microfone · "+shell.optString("appOpMicrofone","desconhecido"))
+                if(micOpBlocked(shell.optString("appOpMicrofone")))
+                    Text("O AppOps restringe o microfone mesmo com a permissão concedida.",color=peach)
                 Text("A ausência isolada de BYPASS não impede o teste. A concorrência depende da chamada.",color=muted)
             }
             if(meta.has("saídasComunicação") && !meta.isNull("rotaSolicitada")){
@@ -317,7 +320,13 @@ class Main:ComponentActivity(){
             val pattern=meta.optJSONObject("referência440")
             if(media && pattern!=null)Text("440 Hz: "+pattern.optInt("tomPct")+"% dos blocos de tom e "+pattern.optInt("pausasPct")+"% das pausas conferem.")
             if(media && pattern==null)Text("Sem análise do padrão de referência. Repita A05 na versão atual.",color=peach)
+            val call=r.title.startsWith("A06") || r.title.startsWith("A07") || r.title.startsWith("T")
+            val outputs=meta.optJSONArray("saídasComunicação")
+            val routeVerified=!call || routeConfirmed(meta.optString("rotaSolicitada"),
+                List(outputs?.length()?:0){outputs?.optString(it).orEmpty()},meta.opt("rotaCompatível") as? Boolean)
             val eligible=r.state=="Conferir gravação"
+            if(call && !routeVerified && (eligible || !meta.has("conferência")))
+                Text("Rota divergente ou sem confirmação. Repita o teste na saída escolhida para aprovar.",color=peach)
             val reviewFailure=meta.optString("versão")=="0.1.4" && meta.has("rotaSolicitada") &&
                 !meta.isNull("rotaSolicitada") && !meta.has("conferência")
             if(!old && (!media || pattern?.optBoolean("confere")==true) && (eligible || reviewFailure)){
@@ -358,7 +367,7 @@ class Main:ComponentActivity(){
                     }
                 }
                 if(eligible){
-                    Button({mark("Aprovado manualmente")},enabled=checked.isNotEmpty() && checked.all{it==true}){Text("Confirmar resultado")}
+                    Button({mark("Aprovado manualmente")},enabled=routeVerified && checked.isNotEmpty() && checked.all{it==true}){Text("Confirmar resultado")}
                     TextButton({mark("Parcial • falha na conferência")},enabled=checked.any{it==false}){Text("Registrar falha")}
                 }
                 OutlinedButton({mark(null)}){Text("Salvar respostas sem alterar o resultado")}

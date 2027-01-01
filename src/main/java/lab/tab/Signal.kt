@@ -33,7 +33,11 @@ fun readTrack(file:File,start:Long,duration:Int,recover:Boolean=false):Track {
     require(duration in 1..60000)
     val out=ShortArray((duration.toLong()*RATE/1000L).toInt())
     val coverage=IntArray((out.size+STEP-1)/STEP)
-    var pos=0; var peak=0;var missing=0;var offset=-1
+    // Later blocks overwrite PCM. Count only positions present in the final timeline.
+    val written=java.util.BitSet(out.size)
+    var pos=0
+    var lastTimestamp=Long.MIN_VALUE
+    var peak=0
     val buf=ByteArray(1920)
     DataInputStream(file.inputStream().buffered()).use { input ->
         while(input.available()>0){
@@ -46,14 +50,15 @@ fun readTrack(file:File,start:Long,duration:Int,recover:Boolean=false):Track {
             val delta=Math.subtractExact(timestamp,start)
             require(delta in -1000000000L..61000000000L)
             val sample=(delta*RATE/1000000000L).toInt()
-            if(offset<0)offset=max(0,sample/48)
-            if(pos==0 || abs(sample-pos)>RATE/20){
-                missing+=max(0,sample-pos)
-                pos=sample
-            }
+            // Keep the original jitter tolerance for advancing timestamps only.
+            if(pos==0 || timestamp<=lastTimestamp || abs(sample-pos)>RATE/20)pos=sample
+            lastTimestamp=timestamp
+            val lo=max(0,pos)
+            val hi=min(out.size,pos+n/2)
+            if(lo<hi)written.set(lo,hi)
             for(i in 0 until n step 2){
                 val s=(buf[i].toInt() and 255)+(buf[i+1].toInt() shl 8)
-                if(pos in out.indices){out[pos]=s.toShort();coverage[pos/STEP]++;peak=max(peak,abs(s))}
+                if(pos in out.indices)out[pos]=s.toShort()
                 pos++
             }
         }
@@ -61,10 +66,16 @@ fun readTrack(file:File,start:Long,duration:Int,recover:Boolean=false):Track {
     val levels=(out.indices step RATE).map { first ->
         val end=min(out.size,first+RATE)
         var sum=0.0
-        for(i in first until end)sum+=out[i]*out[i]
+        for(i in first until end){
+            if(written[i])coverage[i/STEP]++
+            peak=max(peak,abs(out[i].toInt()))
+            sum+=out[i]*out[i]
+        }
         db(sqrt(sum/(end-first)))
     }
-    return Track(out,levels,db(peak.toDouble()),(missing+max(0,out.size-pos))/48,offset,coverage)
+    val first=written.nextSetBit(0)
+    return Track(out,levels,db(peak.toDouble()),(out.size-written.cardinality())/48,
+        if(first<0)-1 else first/48,coverage)
 }
 fun wav(f:File,x:ShortArray){
     val tmp=File(f.parentFile,f.name+".part")
@@ -86,7 +97,7 @@ fun wav(f:File,x:ShortArray){
     }
     check(tmp.length()==44L+2L*x.size && tmp.renameTo(f))
 }
-fun verdict(tracks:Map<Int,Track>,required:List<Int>,full:Boolean,videoOk:Boolean,cut:Boolean,routeOk:Boolean,duplicate:Boolean):String {
+fun verdict(tracks:Map<Int,Track>,required:List<Int>,full:Boolean,videoOk:Boolean,cut:Boolean,routeOk:Boolean?,duplicate:Boolean):String {
     if(cut)return "Inconclusivo • interrompido"
     if(!videoOk)return "Parcial • vídeo ausente"
     if(!tracks.keys.containsAll(required))return "Parcial • falta fonte"
@@ -99,7 +110,9 @@ fun verdict(tracks:Map<Int,Track>,required:List<Int>,full:Boolean,videoOk:Boolea
     if(!full && required.containsAll(listOf(0,1)) &&
         (!tracks.getValue(0).active(0,5) || !tracks.getValue(1).active(5,10)))
         return "Inconclusivo • repita as falas individuais"
-    if(full && (!routeOk ||
+    if(1 in required && routeOk!=true)return if(routeOk==false)
+        "Inconclusivo • rota divergente" else "Inconclusivo • rota não confirmada"
+    if(full && (
             tracks[0]?.active(10,20)!=true || tracks[1]?.active(20,30)!=true))
         return "Inconclusivo • confira rota, falas e lacunas"
     return "Conferir gravação"

@@ -24,7 +24,7 @@ function classify(track,from=0,to=null){
  const valid=bins.filter(dbValue);
  const peak=to===null && dbValue(track.picoDb)?track.picoDb:null;
  if(valid.length && valid.every(n=>n<=-100) && (peak===null||peak<=-100))return 'silêncio digital aparente';
- if(['sinal útil','silêncio digital','nível baixo','atividade breve','sem medição'].includes(track.sinal))return track.sinal;
+ if(to===null && ['sinal útil','silêncio digital','nível baixo','atividade breve','sem medição'].includes(track.sinal))return track.sinal;
  if(!valid.length || valid.length!==bins.length)return 'sem medição';
  if(valid.some(n=>n> -58))return 'sinal útil';
  return 'nível baixo';
@@ -51,6 +51,8 @@ function analyze(x){
    const msg=key+' · '+tri(s[key]);
    if(id==='A02'&&!optional&&s[key]!==true)alert(msg);else lines.push(msg);
   }
+  if(['deny','ignore','errored'].includes(s.appOpMicrofone))
+   alert('AppOps restringe o microfone do serviço. A permissão concedida não garante acesso.');
   lines.push('AppOps RECORD_AUDIO · '+(s.appOpMicrofone??'desconhecido')+'. BYPASS isolado não decide concorrência.');
  }
  if(id==='A03')lines.push('Métodos disponíveis não comprovam a captura.');
@@ -92,11 +94,15 @@ function analyze(x){
    const row=array(x.janelas).find(w=>w?.fase===phase&&w.deS===from&&w.atéS===from+width);
    const levels=names.slice(0,2).map((key,j)=>{
     const field=row?.[key];
-    const level=field?classify(field):classify(x[key],from,from+width);
+    // A whole-track status never describes a particular speech window.
+    const direct=Number.isFinite(field?.medidosMs) && field.medidosMs>=0 && field.medidosMs<=width*1000;
+    const level=direct?classify(field):classify(x[key],from,from+width);
+    if(!direct && x.versão==='0.1.4')alert(phase+' · '+key+' sem medição detalhada da janela.');
+    const suffix=direct||level==='sem medição'?'':' (estimativa RMS)';
     const expected=i===2||i===j;
     if(level==='sem medição'||(expected&&level!=='sinal útil')||(field&&field.medidosMs<width*1000-1500))warn=true;
     if(!expected&&level==='sinal útil')alert(phase+' · atividade na outra faixa. Verifique vazamento ou eco.');
-    return key+' '+level;
+    return key+' '+level+suffix;
    });
    lines.push(phase+' ('+from+'–'+(from+width)+' s) · '+levels.join(' / '));
    if(row?.possívelEcoOuDuplicação===true||row?.trechosSimilaresMs>=500)alert(phase+' · possível eco ou duplicação.');
@@ -107,9 +113,11 @@ function analyze(x){
  }
  if(dual||id==='A06'){
   const requested=x.rotaSolicitada??(full?(id==='T01'||id==='T03'?'Bluetooth':'alto-falante'):'desconhecida');
-  const observed=array(x.saídasComunicação).filter(s=>typeof s==='string');
+  const observed=array(x.saídasComunicação).map(s=>typeof s==='string'&&s?s:'desconhecida');
   lines.push('Saída esperada · '+requested+' / comunicação · '+(observed.join(' → ')||'desconhecida'));
-  if(x.rotaCompatível===false||full&&(!observed.length||x.rotaCompatível!==true))alert('Rota de áudio divergente ou sem confirmação.');
+  const verified=['Bluetooth','alto-falante'].includes(x.rotaSolicitada)&&x.rotaCompatível===true&&
+   observed.length>0&&observed.every(s=>s===requested);
+  if(!verified)alert('Rota de áudio divergente ou sem confirmação. Não valide esta saída.');
  }
  const checks=x.confirmações||{};
  if(checks.escutaLocal===false)alert('Falha na escuta local.');

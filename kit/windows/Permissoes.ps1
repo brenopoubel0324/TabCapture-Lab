@@ -29,3 +29,7 @@ function Get-MicMode([string]$Raw) {
     if ($modes.Count -eq 0) { return 'desconhecido' }
     return ($modes -join ', ')
 }
+
+function Test-MicRestriction([string]$Modes) {
+    return [bool]($Modes -match '(?i)(^|,\s*)(deny|ignore|errored)(,|$)')
+}

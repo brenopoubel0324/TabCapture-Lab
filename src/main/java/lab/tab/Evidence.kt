@@ -29,6 +29,12 @@ fun callOutput(mode:Int,type:Int):String {
         else->UNKNOWN
     }
 }
+fun routeConfirmed(requested:String?,observed:List<String>,compatible:Boolean?)=
+    compatible==true && (requested=="Bluetooth" || requested=="alto-falante") &&
+        observed.isNotEmpty() && observed.all{it==requested}
+
+fun micOpBlocked(mode:String?)=mode in listOf("deny","ignore","errored")
+
 class Routes(val requested:String?){
     val observed=mutableListOf<String>()
     fun sample(mode:Int,type:Int){
